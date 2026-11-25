@@ -12,13 +12,17 @@
   Ops.alert = (sev, text, key) => {
     const s = G.S;
     if (!s) return;
+    let repeat = false;
     if (key) {
       for (let i = s.alerts.length - 1; i >= 0 && i >= s.alerts.length - 40; i--) {
         const a = s.alerts[i];
-        if (a.key === key && s.time - a.t < 60) return;
+        if (a.key !== key) continue;
+        if (s.time - a.t < 60) return;
+        /* 同一件事 6 小時內再次告警：照樣記在監控中心，但不再跳通知 */
+        if (s.time - a.t < 360) { repeat = true; break; }
       }
     }
-    const a = { id: Q.nextId('a'), t: s.time, sev, text, key };
+    const a = { id: Q.nextId('a'), t: s.time, sev, text, key, repeat };
     s.alerts.push(a);
     if (s.alerts.length > 200) s.alerts.splice(0, s.alerts.length - 200);
     G.bus.emit('alert', a);
@@ -109,14 +113,42 @@
   };
   Ops.TK = TK;
 
-  function openTicket(key, kind, fid, hintOverride, gotoOverride, arg) {
+  /* 這一輪新開 / 結案的工單：一次很多張時，介面只跳一則彙整通知（Ops.quiet 裡的不另外跳） */
+  Ops.quiet = new Set();
+  let fresh = [], closed = [];
+  /** label：合併工單顯示的樓層（例如「2F、3F 等 6 層樓」），沒有就用 fid */
+  function openTicket(key, kind, fid, hintOverride, gotoOverride, arg, label) {
     const s = G.S;
-    let t = s.tickets.find((x) => x.key === key && !x.resolvedAt);
-    if (t) { t.clearSince = null; if (hintOverride) t.hint = hintOverride; return; }
     const d = TK[kind];
-    t = { id: Q.nextId('t'), key, kind, fid, sev: d.sev, text: d.text(fid, arg), hint: hintOverride || d.hint, goto: gotoOverride || d.goto || (fid ? 'floor:' + fid : 'noc'), t: s.time, resolvedAt: null, clearSince: null };
+    const text = d.text(label || fid, arg);
+    let t = s.tickets.find((x) => x.key === key && !x.resolvedAt);
+    if (t) { t.clearSince = null; t.text = text; if (hintOverride) t.hint = hintOverride; return; }
+    /* 一小時內才剛結案的同一件事又發生：重新打開原本那張（不再跳通知，也收回結案時加的評價），避免同一件事反覆開關 */
+    const recent = s.tickets.find((x) => x.key === key && x.resolvedAt && !x.merged && s.time - x.resolvedAt < 60);
+    if (recent) {
+      if (recent.bonus) { s.rating = Math.max(0, s.rating - recent.bonus); recent.bonus = 0; }
+      Object.assign(recent, { resolvedAt: null, clearSince: null, text });
+      if (hintOverride) recent.hint = hintOverride;
+      return;
+    }
+    t = { id: Q.nextId('t'), key, kind, fid, sev: d.sev, text, hint: hintOverride || d.hint, goto: gotoOverride || d.goto || (fid ? 'floor:' + fid : 'noc'), t: s.time, resolvedAt: null, clearSince: null };
     s.tickets.push(t);
-    G.bus.emit('ticket', t);
+    fresh.push(t);
+  }
+  /** 同一個原因影響 3 層樓以上：合併成一張工單（例如核心交換器故障，不會一口氣冒出十幾張「整層斷線」） */
+  const MERGE = 3;
+  const floorLabel = (fids) => (fids.length <= 3 ? fids.join('、') : `${fids.slice(0, 3).join('、')} 等 ${fids.length} 層樓`);
+  /** 送出這一輪的通知：兩張以內照常一張一張跳，更多就合併成一則 */
+  function flushNotices() {
+    const quiet = fresh.length > 2 || closed.length > 2;
+    Ops.quiet.clear();
+    for (const t of fresh.concat(closed)) { if (quiet) Ops.quiet.add(t.id); G.bus.emit('ticket', t); }
+    if (fresh.length > 2) {
+      const crit = fresh.filter((t) => t.sev === 'crit');
+      const top = crit[0] || fresh[0];
+      G.bus.emit('notice', { kind: crit.length ? 'bad' : 'warn', text: `${fresh.length} 張新報修${crit.length ? `（${crit.length} 張嚴重）` : ''}：${top.text}……`, goto: 'inc:tickets' });
+    } else if (closed.length > 2) G.bus.emit('notice', { kind: 'ok', text: `${closed.length} 張報修已經解決`, goto: 'inc:tickets' });
+    fresh = []; closed = [];
   }
 
   Ops.monitor = () => {
@@ -124,12 +156,14 @@
     if (!sim) return;
     const nms = Ops.nmsUp();
     const active = new Set();
+    /* 各樓層的報修先收集起來，最後再決定要一層一張，還是合併成一張 */
+    const pend = {};
     for (const f of G.BLD.floors) {
       const st = sim.floors[f.id];
       if (!st || st.present < 30) continue;
       const ft = G.FT[f.type];
       const key = (k) => f.id + ':' + k;
-      const flag = (k, hint, go) => { active.add(key(k)); openTicket(key(k), k, f.id, hint, go); };
+      const flag = (k, hint, go) => { (pend[k] = pend[k] || []).push({ fid: f.id, hint, go }); };
       if (!st.up) { flag('down'); continue; }
       if (st.flows.length && st.flows.every((x) => x.blocked === 'noroute')) {
         const building = Q.linksOf('F:' + f.id).some((l) => G.Net.linkBuilding(l));
@@ -208,6 +242,15 @@
         flag('slow', hint, b ? b.goto : (nms ? 'noc' : 'shop:srv'));
       }
     }
+    for (const [k, list] of Object.entries(pend)) {
+      if (list.length >= MERGE) {
+        const key = 'all:' + k, fids = list.map((x) => x.fid);
+        active.add(key);
+        openTicket(key, k, fids[0], list[0].hint, TK[k].goto || list[0].go || 'inc:tickets', null, floorLabel(fids));
+        /* 已經開著的單層工單併進來（不算解決、也不加評價） */
+        for (const t of s.tickets) if (!t.resolvedAt && t.kind === k && fids.includes(t.fid) && t.key !== key) Object.assign(t, { resolvedAt: s.time, merged: true });
+      } else for (const x of list) { const key = x.fid + ':' + k; active.add(key); openTicket(key, k, x.fid, x.hint, x.go); }
+    }
     if (sim.dhcp.wifi.need > sim.dhcp.wifi.pool && sim.users > 30) { active.add('wifi:dhcp'); openTicket('wifi:dhcp', 'dhcpwifi', null); }
     if (G.R.stor && G.R.stor.fileFull && sim.users > 30) { active.add('stor:file'); openTicket('stor:file', 'filefull', null); }
     /* 分支據點 */
@@ -232,10 +275,12 @@
       if (s.time - t.clearSince >= 10) {
         t.resolvedAt = s.time;
         s.stats.ticketsResolved++;
-        s.rating = Math.min(100, s.rating + 0.25);
-        G.bus.emit('ticket', t);
+        t.bonus = Math.min(0.25, 100 - s.rating);
+        s.rating += t.bonus;
+        closed.push(t);
       }
     }
+    flushNotices();
     if (s.tickets.length > 150) {
       const keep = s.tickets.filter((t) => !t.resolvedAt || s.time - t.resolvedAt < 1440);
       s.tickets = keep.slice(-150);

@@ -192,7 +192,7 @@
     if (!D.ok) G.Panel.dropout('E', t + delay);
     if (kind === 'out') P.stats.outages++; else P.stats.sags++;
     if (scrap && s.fab) { s.fab.scrap += scrap; P.stats.scrap += scrap; }
-    if (hit.length) s.rating = Math.max(0, s.rating - 2);
+    if (hit.length) G.Q.hurt(2);
     const K = { sag: '電壓驟降', transfer: '台電線路故障，切換到第二回路的瞬間電壓驟降', out: '台電停電' };
     const names = hit.map((a) => CAT.fab.areas[a].name).join('、');
     const text = hit.length ? `${K[kind]}：${names}跳機${scrap ? `，製程中的晶圓報廢約 ${scrap} 片` : ''}` : `${K[kind]}：接在 DUPS 的製程區都撐住了`;

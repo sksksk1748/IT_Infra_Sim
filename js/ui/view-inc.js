@@ -115,7 +115,7 @@
     const box = V.tkBox;
     U.clear(box);
     const open = s.tickets.filter((t) => !t.resolvedAt).slice().reverse();
-    const done = s.tickets.filter((t) => t.resolvedAt).slice(-15).reverse();
+    const done = s.tickets.filter((t) => t.resolvedAt && !t.merged).slice(-15).reverse();
     box.appendChild(h('div', { class: 'label' }, `處理中（${open.length}）`));
     if (!open.length) box.appendChild(h('div', { class: 'card empty' }, '目前沒有使用者報修。'));
     for (const t of open) {

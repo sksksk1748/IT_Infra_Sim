@@ -609,7 +609,7 @@
         const ready = G.Net.floorUp(f.id);
         G.Act.log(`${f.id} ${f.dept} 開始進駐（${f.staff} 人）`, ready ? 'info' : 'warn');
         G.bus.emit('movein', { fid: f.id, ready });
-        if (!ready && s.mode === 'campaign') s.rating = Math.max(0, s.rating - 3);
+        if (!ready && s.mode === 'campaign') G.Q.hurt(3);
       }
     }
   };

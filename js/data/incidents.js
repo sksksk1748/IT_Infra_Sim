@@ -61,7 +61,7 @@
       E().log(inc, `一般灑水頭動作，整區淋水：${damaged.length} 台設備泡水損壞。消防隊要求切斷機房電源 1 小時。`);
     }
     d.damaged = damaged;
-    s.rating = Math.max(0, s.rating - (d.suppress === 'gas' ? 1 : 4));
+    G.Q.hurt(d.suppress === 'gas' ? 1 : 4);
     G.bus.emit('change', { what: 'room' });
   }
   const repairCost = (s, inc) => Math.round(80000 + U.sum((inc.data.damaged || []).map((id) => s.devices[id]).filter(Boolean), (d) => CAT.devices[d.model].price * 0.25));
@@ -206,7 +206,7 @@
           d.idf = true;
           E().log(inc, `水從牆角滲進隔壁的 IDF 弱電室，接入交換器泡水短路：${d.fid} 整層斷網！`);
           if (!inc.detected) E().detect(inc, 'IDF 斷線告警');
-          s.rating = Math.max(0, s.rating - 3);
+          G.Q.hurt(3);
         }
       },
       effects(s, inc, mods) { if (inc.data.idf) mods.floorOff[inc.data.fid] = true; },
@@ -294,7 +294,7 @@
           explain: '機台電腦是原廠驗證過的封閉系統：自己裝更新會失去保固，還可能讓機台控制程式當掉。要靠隔離、掃毒與白名單。' },
         { id: 'shutdown', label: '關掉整座晶圓廠的網路', time: 5, verdict: 'bad',
           explain: '反應過度：沒中毒的機台也跟著停下來，製程中的晶圓整批報廢。只要隔離中毒的機台就夠了。',
-          run(s, inc) { inc.data.contained = true; s.fab.scrap += 60; s.rating = Math.max(0, s.rating - 3); E().log(inc, '整座晶圓廠斷網：擴散停了，但所有機台跟著停線，製程中約 60 片晶圓報廢。'); } },
+          run(s, inc) { inc.data.contained = true; s.fab.scrap += 60; G.Q.hurt(3); E().log(inc, '整座晶圓廠斷網：擴散停了，但所有機台跟著停線，製程中約 60 片晶圓報廢。'); } },
       ],
       review(s, inc) {
         const d = inc.data;
@@ -593,7 +593,7 @@
         { id: 'co2', label: '拿 CO₂ 滅火器在旁邊待命', time: 2, verdict: 'good', explain: '電氣火災用 CO₂ 或乾粉滅火器：不導電、不留殘渣。' },
         { id: 'water', label: '拉消防水管過來灑水降溫', time: 5, verdict: 'bad',
           explain: '帶電的配電盤灑水：水會導電，救火的人可能感電，短路還會讓事故擴大。電氣設備絕對不能用水滅火。',
-          run(s) { s.rating = Math.max(0, s.rating - 3); } },
+          run(s) { G.Q.hurt(3); } },
       ],
       review(s, inc) {
         const W = { cable: '電纜太細：安培容量要大於斷路器的額定（斷路器才保護得了電線）。', loose: '端子沒鎖緊：施工後要依規定扭力鎖緊，並定期用紅外線熱像檢查。', neutral: '單相負載要平均分到 R / S / T 三相：不平衡時中性線電流變大、發熱。' };
@@ -609,7 +609,7 @@
         E().log(inc, '技術員沒有停電就動手，工具碰到帶電的端子：瞬間的電弧溫度上萬度，強光與爆風灼傷了手臂和臉。');
         const c = G.Panel.def(id) ? G.Panel.c(id) : null;
         if (c) { c.trip = true; }
-        s.rating = Math.max(0, s.rating - 6);
+        G.Q.hurt(6);
         s.money -= 1200000;
         G.Act.log('職災：帶電作業電弧灼傷（醫療、補償、停工調查 NT$120 萬）', 'bad');
       },
@@ -632,7 +632,7 @@
         if (!d) return false;
         inc.title = `${d.name}漏電：清潔人員感電`;
         E().log(inc, `清潔人員在${d.name.replace('（濕區）', '')}用濕手插上高壓清洗機，插座漏電：沒有漏電斷路器，電流一直流過人體，旁邊的人趕緊拉下總開關。`);
-        s.rating = Math.max(0, s.rating - 4);
+        G.Q.hurt(4);
         s.money -= 500000;
         G.Act.log('職災：濕區插座感電（NT$50 萬）', 'bad');
       },
@@ -686,7 +686,7 @@
           explain: '進入洩漏區一定要穿呼吸器、兩人一組互相照應；有 ESO 的話，這一步在洩漏的 2 秒內就自動完成了。', run(s, inc) { inc.data.closed = true; } },
         { id: 'sniff', label: '派人先去現場聞聞看是不是真的漏氣', time: 10, verdict: 'bad',
           explain: '很多特殊氣體極低濃度就致命（砷化氫、磷化氫），有些無色無味，SiH₄ 碰到空氣會自燃：絕對不能用鼻子確認。',
-          run(s) { s.rating = Math.max(0, s.rating - 3); } },
+          run(s) { G.Q.hurt(3); } },
       ],
       review(s, inc) {
         if (inc.data.blocked) return ['GDS + 緊急遮斷連鎖（ESO）：從偵測到切斷只要幾秒，人不用冒險進去關閥。'];
@@ -723,7 +723,7 @@
         { id: 'isolate', label: '關閉 CDS 這一路的供應閥，隔離洩漏的閥箱', time: 10, verdict: 'good', explain: '先切斷來源：洩漏不會再擴大。' },
         { id: 'ppe', label: '穿耐酸防護衣、面罩與手套，用吸液棉與中和劑處理', time: 40, verdict: 'good', explain: '處理氫氟酸一定要全套防護；洩漏區要先圍起來，不相關的人不要靠近。' },
         { id: 'gluconate', label: '準備葡萄糖酸鈣凝膠：有人接觸就立刻沖水、塗抹、送醫', time: 5, verdict: 'good', explain: '氫氟酸會穿透皮膚、和體內的鈣結合（低血鈣、心律不整）：沖水之後塗葡萄糖酸鈣凝膠是標準急救。' },
-        { id: 'wipe', label: '拿抹布擦乾就好，不用大驚小怪', time: 5, verdict: 'bad', explain: '氫氟酸一開始不痛，幾小時後才劇痛，而且會傷到骨頭與心臟：一定要穿防護裝備處理。', run(s) { s.rating = Math.max(0, s.rating - 3); } },
+        { id: 'wipe', label: '拿抹布擦乾就好，不用大驚小怪', time: 5, verdict: 'bad', explain: '氫氟酸一開始不痛，幾小時後才劇痛，而且會傷到骨頭與心臟：一定要穿防護裝備處理。', run(s) { G.Q.hurt(3); } },
       ],
       review(s, inc) { return G.Plant.count('leak') ? ['雙套管 + 洩漏感測器：一滲漏就告警、自動關閥。'] : ['沒有洩漏偵測：化學品滲漏要等有人看到才發現。']; },
     },
@@ -1308,7 +1308,7 @@
           } },
         { id: 'vpnoff', label: '暫時關閉 SSL VPN（遠端員工暫時無法連線）', time: 5, verdict: 'neutral',
           explain: '官方建議的暫時緩解措施：關掉有漏洞的功能就不會被利用，但遠端員工會暫時無法工作。',
-          run(s, inc) { for (const id of inc.data.list) { const x = s.vuln.list.find((v) => v.id === id); if (x) x.mitig = true; } s.rating = Math.max(0, s.rating - 1); } },
+          run(s, inc) { for (const id of inc.data.list) { const x = s.vuln.list.find((v) => v.id === id); if (x) x.mitig = true; } G.Q.hurt(1); } },
         { id: 'scan', label: '用弱點掃描確認還有沒有其他受影響的設備', time: 30, verdict: 'good', avail: () => G.Vuln.scannerUp(), unavail: '沒有弱點掃描伺服器',
           explain: '公告不一定列出你所有的設備型號與版本：掃描才知道真正受影響的範圍。', run() { G.Vuln.scan(); } },
         { id: 'wait', label: '等下個月的定期維護窗口再更新', time: 1, verdict: 'bad', explain: '已遭大規模利用的漏洞，攻擊者不會等你一個月。' },
@@ -1509,7 +1509,7 @@
         { id: 'callback', label: '開放「預約回電」', time: 15, verdict: 'neutral', explain: '客戶不用一直在線上排隊，但回電還是要有人打。',
           run(s, inc) { inc.data.mult = Math.max(1.2, inc.data.mult - 0.3); } },
         { id: 'hangup', label: '尖峰時段直接掛斷排隊的電話', time: 1, verdict: 'bad', explain: '客戶會更生氣，還會一直重撥，讓線路更塞。',
-          run(s) { s.rating = Math.max(0, s.rating - 3); } },
+          run(s) { G.Q.hurt(3); } },
       ],
       review() {
         const v = G.R.voice || {};
@@ -1635,7 +1635,7 @@
             inc.data.restored = true;
             const h = G.Stor.rpoHours();
             if (r.ok) E().log(inc, `✔ 資料還原完成。${h > 2 ? `最近 ${Math.round(h)} 小時新增的資料救不回來（RPO）。` : ''}`);
-            else { E().log(inc, `✖ ${r.why}：資料永久遺失，只能重新建立空的陣列。`); s.rating = Math.max(0, s.rating - 6); s.stor.extraTB = 0; }
+            else { E().log(inc, `✖ ${r.why}：資料永久遺失，只能重新建立空的陣列。`); G.Q.hurt(6); s.stor.extraTB = 0; }
             G.bus.emit('change', { what: 'stor' });
           } },
         { id: 'reboot', label: '重新開機儲存設備', time: 15, verdict: 'bad', explain: '硬碟是真的壞了，重開機沒用，還會讓所有使用這台儲存的服務中斷。',
@@ -1685,7 +1685,7 @@
           run(s) { s.stor.extraTB = Math.round((s.stor.extraTB || 0) * 0.8); G.Stor.update(); } },
         { id: 'delete', label: '直接刪掉最大的影片資料夾', time: 5, verdict: 'bad',
           explain: '刪別人的工作檔案是災難：先溝通、封存或擴充，絕不是直接刪。',
-          run(s) { s.stor.extraTB = Math.round((s.stor.extraTB || 0) * 0.4); s.rating = Math.max(0, s.rating - 4); G.Stor.update(); } },
+          run(s) { s.stor.extraTB = Math.round((s.stor.extraTB || 0) * 0.4); G.Q.hurt(4); G.Stor.update(); } },
       ],
       review() {
         const P = (G.R.stor ? G.R.stor.pools : []).filter((p) => p.items['檔案資料']);
@@ -1758,7 +1758,7 @@
           } },
         { id: 'recycle', label: '請同事檢查資源回收筒', time: 10, verdict: 'neutral', explain: '從網路磁碟機刪除的檔案不會進本機的資源回收筒，通常白找。' },
         { id: 'redo', label: '請同事自己重做', time: 5, verdict: 'bad', explain: '一整年的專案資料要重做？這正是備份存在的理由。',
-          run(s) { s.rating = Math.max(0, s.rating - 3); } },
+          run(s) { G.Q.hurt(3); } },
       ],
       review(s) { return [s.stor.snap ? '快照讓誤刪在幾分鐘內就救回來。' : '開啟儲存快照，誤刪幾分鐘就能還原（備份要花幾小時）。', '快照不是備份：它和原始資料在同一台設備上，設備壞了、被加密了，快照也一起沒了。']; },
     },
@@ -2065,7 +2065,7 @@
           explain: '無法保證取回資料，還會資助犯罪、讓你成為下一次的目標。主管機關也強烈建議不要支付。',
           run(s, inc) {
             s.stats.ransomPaid++;
-            s.rating = Math.max(0, s.rating - 8);
+            G.Q.hurt(8);
             if (Math.random() < 0.6) { inc.data.restored = true; inc.data.rebuilt = true; inc.data.contained = true; for (const d of Q.roleServers('file')) d.encrypted = false; E().log(inc, '拿到了解密金鑰，資料慢慢解開了……但你已經付了錢。'); }
             else E().log(inc, '✖ 解密金鑰無效，資料依然無法還原。');
           } },

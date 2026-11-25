@@ -20,13 +20,24 @@
   /** 每一局遊戲的識別碼（雲端存檔用來分辨「同一局」還是「另一局」，避免自動同步蓋掉別的遊戲） */
   const newGid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
+  /* 難度：loss = 評價扣分的倍數、inc = 隨機事件的頻率倍數、over = 評價歸零時是否結束遊戲 */
+  /* gap = 兩個隨機事件之間至少隔幾分鐘 */
+  G.DIFF = {
+    easy: { name: '輕鬆', loss: 0.5, inc: 0.5, gap: 480, over: false, desc: '評價掉得慢一半、隨機事件少一半（至少隔 8 小時）；評價歸零也不會被資遣。適合第一次玩、專心學觀念。' },
+    normal: { name: '標準', loss: 1, inc: 1, gap: 240, over: true, desc: '一般的難度：要跟上進駐進度、及時處理事件（隨機事件至少隔 4 小時）。' },
+    hard: { name: '困難', loss: 1.6, inc: 1.4, gap: 120, over: true, desc: '評價掉得快、事件更多（最快隔 2 小時就來）：給想挑戰的老手。' },
+  };
+  const DIFF_KEY = 'infraops.diff';
   G.State = {
     SAVE_KEY,
+    /** 開新遊戲時用的難度（記在這台瀏覽器，開始畫面可以切換） */
+    newDiff: () => { const d = U.store.get(DIFF_KEY); return G.DIFF[d] ? d : 'normal'; },
+    setNewDiff: (d) => { if (G.DIFF[d]) U.store.set(DIFF_KEY, d); },
     create(mode) {
       const s = {
         v: 1, mode, seq: 1, gid: newGid(),
         time: U.at(1, 8), speed: 0,
-        money: 0, rating: 60,
+        money: 0, rating: 60, diff: G.State.newDiff(),
         chapter: 0, chapterStart: U.at(1, 8), obj: {}, objT: {}, flags: {}, sched: [],
         racks: [], devices: {}, links: {}, isp: [],
         room: [{ id: 'rm0', model: 'AC-8', status: 'ok', readyAt: 0 }],
@@ -73,7 +84,7 @@
     peek() {
       const str = U.store.get(SAVE_KEY);
       if (!str) return null;
-      try { const s = JSON.parse(str); return { mode: s.mode, time: s.time, chapter: s.chapter, money: s.money, scen: s.scen ? s.scen.id : null, gid: s.gid || null, won: !!s.won }; } catch (e) { return null; }
+      try { const s = JSON.parse(str); return { mode: s.mode, time: s.time, chapter: s.chapter, money: s.money, scen: s.scen ? s.scen.id : null, gid: s.gid || null, won: !!s.won, diff: s.diff || 'normal' }; } catch (e) { return null; }
     },
     load() {
       const str = U.store.get(SAVE_KEY);
@@ -91,6 +102,7 @@
     migrate(s) {
       if (!s || s.v !== 1) return null;
       s.gid = s.gid || newGid();
+      if (!G.DIFF[s.diff]) s.diff = 'normal';
       for (const f of G.BLD.floors) {
         if (s.floors[f.id]) continue;
         s.floors[f.id] = newFloorState();
@@ -256,6 +268,10 @@
     if (svc.perTB) return svc.perTB * Math.max(10, G.Stor ? G.Stor.backupTB() : 10);
     return svc.monthly || 0;
   };
+  /** 目前的難度設定 */
+  Q.diff = () => G.DIFF[(G.S && G.S.diff) || 'normal'] || G.DIFF.normal;
+  /** 扣評價（依難度調整） */
+  Q.hurt = (n) => { const s = G.S; s.rating = Math.max(0, s.rating - n * Q.diff().loss); };
   Q.employees = () => U.sum(Object.values(G.S.floors), (f) => f.movedIn);
   Q.hasService = (id) => !!G.S.services[id];
   Q.ispBw = (activeOnly) => U.sum(G.S.isp.filter((c) => !activeOnly || (c.status === 'active' && c.router)), (c) => c.bw);

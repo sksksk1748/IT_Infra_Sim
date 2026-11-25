@@ -71,6 +71,19 @@
     syncThemeSeg(seg);
     return seg;
   };
+  /** 難度三選一：get() 目前的難度、set(k) 改難度；下面一行說明 */
+  UI.diffSeg = (get, set) => {
+    const box = h('div', { class: 'col', style: { gap: '4px', alignItems: 'flex-start' } });
+    const draw = () => {
+      U.clear(box);
+      const cur = get();
+      box.append(
+        h('div', { class: 'seg', role: 'group', 'aria-label': '難度' }, Object.entries(G.DIFF).map(([k, d]) => h('button', { class: k === cur ? 'on' : '', 'aria-pressed': String(k === cur), onclick: () => { set(k); draw(); } }, d.name))),
+        h('div', { class: 'tiny dim' }, G.DIFF[cur].desc));
+    };
+    draw();
+    return box;
+  };
   const ico = (kind) => {
     const svg = U.s('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' });
     if (kind === 'sun') {
@@ -547,6 +560,7 @@
           h('button', { class: 'btn', onclick: () => { close(); UI.go('noc'); UI.showLog(); } }, '營運日誌'),
           h('button', { class: 'btn danger', onclick: () => { close(); UI.confirm('回到標題畫面', '目前進度會先自動存檔。', '回到標題', () => { G.State.save(); UI.title(); }); } }, '回到標題')),
         h('div', { class: 'row wrap', style: { marginTop: '4px' } }, h('span', {}, '畫面外觀'), UI.themeSeg()),
+        h('div', { class: 'row wrap', style: { marginTop: '4px', alignItems: 'flex-start' } }, h('span', {}, '難度'), UI.diffSeg(() => G.Q.diff() === G.DIFF[s.diff] ? s.diff : 'normal', (k) => { s.diff = k; G.State.save(); UI.toast(`難度改成「${G.DIFF[k].name}」`, 'ok'); UI.refresh(); })),
         G.Hint ? h('div', { class: 'row wrap', style: { marginTop: '4px' } }, h('span', {}, '提示'), (() => { const seg = h('div', { class: 'seg', role: 'group', 'aria-label': '提示' }); const draw = () => { U.clear(seg); for (const [k, t] of G.Hint.MODES) seg.appendChild(h('button', { class: G.Hint.mode() === k ? 'on' : '', onclick: () => { G.Hint.setMode(k); draw(); } }, t)); }; draw(); return seg; })()) : null,
         h('label', { class: 'row', style: { marginTop: '4px' } }, h('input', { type: 'checkbox', id: 'opt-autopause', checked: s.settings.autoPause, onchange: (e) => { s.settings.autoPause = e.target.checked; } }), '重大事件發生時自動暫停'),
         h('p', { class: 'small dim' }, G.Cloud && G.Cloud.configured()
@@ -640,7 +654,7 @@
       const sd = peek.scen && G.Scen ? G.Scen.def(peek.scen) : null;
       const where = sd ? `情境挑戰：${sd.title}` : peek.mode === 'sandbox' ? '沙盒模式' : `第 ${peek.chapter + 1} 章`;
       menu.appendChild(h('button', { class: 'btn primary', onclick: () => { const st = G.State.load(); if (!st) { UI.toast('存檔讀取失敗', 'bad'); return; } G.Engine.boot(st); UI.hideTitle(); UI.build(); if (st.gameOver) UI.gameOver(st.gameOver); } },
-        '繼續遊戲', h('small', {}, `${where} · ${U.dayLabel(peek.time)} ${U.clock(peek.time)}`)));
+        '繼續遊戲', h('small', {}, `${where}${G.DIFF[peek.diff] && peek.diff !== 'normal' ? '（' + G.DIFF[peek.diff].name + '）' : ''} · ${U.dayLabel(peek.time)} ${U.clock(peek.time)}`)));
     }
     const startNew = (mode) => {
       const go = () => { G.Engine.newGame(mode); UI.hideTitle(); UI.build(); if (mode === 'campaign') UI.chapterIntro(0); else UI.sandboxIntro(); };
@@ -659,6 +673,7 @@
           h('h1', {}, h('span', { class: 'en' }, 'INFRAOPS · IT INFRASTRUCTURE SIM'), '萬人網管'),
           h('p', { class: 'lead' }, '一棟 23 層的新總部、一萬名員工、一間空蕩蕩的 B1 機房。從機櫃、路由器、防火牆、樓層光纖到 Wi-Fi，親手打造整間公司的網路，並在流量高峰與駭客攻擊中守住它。'),
           menu,
+          h('div', { class: 'row wrap theme-row', style: { alignItems: 'flex-start' } }, h('span', { class: 'small muted' }, '新遊戲難度'), UI.diffSeg(G.State.newDiff, G.State.setNewDiff)),
           h('div', { class: 'row wrap theme-row' }, h('span', { class: 'small muted' }, '畫面外觀'), UI.themeSeg()),
           h('div', { class: 'topics' }, topics.map((t) => h('span', { class: 'chip' }, t)))),
         rackArt()));
@@ -685,8 +700,10 @@
     });
     G.bus.on('hint', () => { sideDirty = true; });
     G.bus.on('notice', (n) => UI.toast(n.text, n.kind || 'info', { goto: n.goto }));
-    G.bus.on('alert', (a) => { if (a.sev === 'crit') UI.toast('告警：' + a.text, 'bad', { goto: 'noc' }); });
+    G.bus.on('alert', (a) => { if (a.sev === 'crit' && !a.repeat) UI.toast('告警：' + a.text, 'bad', { goto: 'noc' }); });
     G.bus.on('ticket', (t) => {
+      /* 同時很多張：維運模組已經跳一則彙整通知，這裡就不一張張跳 */
+      if (G.Ops.quiet.has(t.id)) { sideDirty = true; return; }
       if (t.resolvedAt) UI.toast(`已解決：${t.text}`, 'ok');
       else UI.toast(`報修：${t.text}`, t.sev === 'crit' ? 'bad' : 'warn', { goto: 'inc:tickets' });
       sideDirty = true;

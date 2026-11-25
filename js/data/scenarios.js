@@ -259,6 +259,8 @@
     if (!def) return null;
     G.Engine.newGame('sandbox');
     const s = G.S;
+    /* 情境挑戰有評分，固定用標準難度 */
+    s.diff = 'normal';
     def.setup(s);
     s.scen = { id, t0: s.time, end: s.time + def.mins, samples: [], done: false, result: null };
     G.R = { topoVer: 1 };

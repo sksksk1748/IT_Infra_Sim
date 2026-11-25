@@ -187,19 +187,42 @@
   function rating(s) {
     const sim = G.R.sim;
     if (!sim || sim.sat === null || sim.sat === undefined) return;
+    /* 加分照常，扣分依難度調整（輕鬆 ×0.5、困難 ×1.6）。滿意度 75% 以上加分、以下扣分；扣分比加分緩和，
+     * 嚴重報修另外扣（最多算 4 張），讓玩家有時間補救 */
+    const loss = Q.diff().loss;
+    const add = (v) => { s.rating += v < 0 ? v * loss : v; };
     if (sim.users >= 30) {
-      s.rating += (sim.sat - 0.8) * 0.02 * Math.min(1, sim.users / 500);
+      const f = Math.min(1, sim.users / 500), d = sim.sat - 0.75;
+      add(d * (d >= 0 ? 0.02 : 0.012) * f);
       const crit = s.tickets.filter((t) => !t.resolvedAt && t.sev === 'crit').length;
-      s.rating -= 0.002 * Math.min(crit, 5);
+      add(-0.001 * Math.min(crit, 4));
     }
-    if (G.Campaign.websiteLive() && sim.web.demand > 0) s.rating += (sim.web.ratio - 0.95) * 0.004;
+    if (G.Campaign.websiteLive() && sim.web.demand > 0) add((sim.web.ratio - 0.95) * 0.004);
     /* 晶圓廠：機台都接好了，卻因為網路或 MES 停線 → 評價一直掉；穩定量產 → 慢慢加分 */
     const fr = G.R.fab;
     if (fr && fr.online > 0 && s.floors.FAB.movedIn > 0) {
-      if (fr.itStop || fr.plantStop) s.rating -= 0.01;
-      else if (fr.rate >= CAT.fab.wspd * 0.8) s.rating += 0.002;
+      if (fr.itStop || fr.plantStop) add(-0.008);
+      else if (fr.rate >= CAT.fab.wspd * 0.8) add(0.002);
     }
     s.rating = U.clamp(s.rating, 0, 100);
+    warnRating(s);
+  }
+
+  /** 評價掉到 30 以下時提醒一次（回到 40 以上才會再提醒），告訴玩家最可能的原因 */
+  function warnRating(s) {
+    s.flags = s.flags || {};
+    if (s.rating >= 40) { s.flags.ratingWarned = false; return; }
+    if (s.rating >= 30 || s.flags.ratingWarned) return;
+    s.flags.ratingWarned = true;
+    const sim = G.R.sim, crit = s.tickets.filter((t) => !t.resolvedAt && t.sev === 'crit');
+    const inc = G.Ev.visible().find((i) => i.sev === 'crit' || i.sev === 'high');
+    const why = crit.length ? { t: `還有 ${crit.length} 張嚴重報修沒處理（例如：${crit[0].text}）`, go: 'inc:tickets' }
+      : inc ? { t: `事件「${inc.title}」還沒處理`, go: 'inc:' + inc.id }
+      : sim && sim.sat !== null && sim.sat < 0.75 ? { t: `全公司滿意度只有 ${U.pct(sim.sat)}：到「監控」看哪幾層樓有問題`, go: 'noc' }
+      : { t: '到「監控」與「事件」看看哪裡出了問題', go: 'noc' };
+    const tail = Q.diff().over ? '歸零就會被資遣。' : '（輕鬆模式不會被資遣）';
+    G.bus.emit('notice', { kind: 'bad', text: `IT 部門評價只剩 ${Math.floor(s.rating)}，${tail}${why.t}`, goto: why.go });
+    if (s.settings && s.settings.autoPause) s.speed = 0;
   }
 
   Engine.dailyCosts = () => {
@@ -273,7 +296,7 @@
 
   function checkGameOver(s) {
     if (s.gameOver) return;
-    if (s.rating <= 0) s.gameOver = { reason: 'rating', t: s.time };
+    if (s.rating <= 0 && Q.diff().over) s.gameOver = { reason: 'rating', t: s.time };
     else if (s.money < -5000000) s.gameOver = { reason: 'money', t: s.time };
     if (s.gameOver) { s.speed = 0; G.State.save(s); G.bus.emit('gameover', s.gameOver); }
   }

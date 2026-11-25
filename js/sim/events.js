@@ -31,6 +31,7 @@
     s.incidents.push(inc);
     s.lastInc = s.lastInc || {};
     s.lastInc[type] = s.time;
+    s.lastIncAt = s.time;
     if (def.detect === 'auto' && !inc.detected) Ev.detect(inc, '即時告警');
     return inc;
   };
@@ -92,14 +93,14 @@
       const a = def.actions.find((x) => x.id === aid);
       if (!a) continue;
       review.push({ label: a.label, verdict: a.verdict, explain: a.explain, done: st.done });
-      if (a.verdict === 'bad') dr -= 0.8;
+      if (a.verdict === 'bad') dr -= 0.6;
       if (a.verdict === 'good' && st.done) dr += 0.3;
     }
     if (outcome === 'blocked') dr += 0.8;
     else if (outcome === 'contained' || outcome === 'fixed') dr += w * 0.4;
     else if (outcome === 'auto' && def.cat === 'sec') dr -= w * 0.3;
     else if (outcome === 'fail') {
-      dr -= w * 2.2;
+      dr -= w * 1.6;
       const dmg = { ransomware: 8000000, sqli: 3000000, exfil: 5000000, 'guest-probe': 600000, 'rogue-ap': 400000, 'fab-leak': 3000000 }[inc.type] || 0;
       if (dmg) { s.money -= dmg; inc.damage = dmg; G.Act.log(`資安事件損失（${def.name}）：−${U.money(dmg)}`, 'money'); }
       if (def.cat === 'sec') s.stats.breaches++;
@@ -107,6 +108,7 @@
     }
     if (outcome !== 'fail') s.stats.incResolved++;
     if (inc.detectedAt !== null && def.cat === 'sec' && outcome !== 'blocked') s.stats.mttr.push(s.time - inc.detectedAt);
+    if (dr < 0) dr *= Q.diff().loss;
     s.rating = U.clamp(s.rating + dr, 0, 100);
     inc.ratingDelta = dr;
     inc.review = review;
@@ -167,7 +169,11 @@
     /* 割接的維護窗口內不產生隨機事件 */
     if (G.Cut && G.Cut.inWindow()) return;
     if (Ev.active().length >= 3) return;
-    const p = ch >= 99 ? 0.03 : ch >= 4 ? 0.035 : ch >= 3 ? 0.025 : 0.012;
+    /* 還沒有任何員工進駐（沙盒前兩天還在蓋網路）：不會有人來攻擊或報修 */
+    if (Q.employees() <= 0) return;
+    /* 兩個事件之間至少隔一段時間（依難度），不會接二連三來 */
+    if (s.time - (s.lastIncAt || -1e9) < Q.diff().gap) return;
+    const p = (ch >= 99 ? 0.03 : ch >= 4 ? 0.035 : ch >= 3 ? 0.025 : 0.012) * Q.diff().inc;
     if (Math.random() > p) return;
     s.lastInc = s.lastInc || {};
     const cands = Object.keys(G.INC).filter((id) => {

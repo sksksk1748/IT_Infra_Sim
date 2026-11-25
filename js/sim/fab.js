@@ -225,7 +225,7 @@
       if (R.itStop && F.lastRate > 60 && !F.outage) {
         const n = Math.round(F.lastRate / 1440 * 90);
         F.scrap += n; F.outage = true;
-        s.rating = Math.max(0, s.rating - 2);
+        G.Q.hurt(2);
         G.Act.log(`晶圓廠停線（${R.itStop}）：製程中的晶圓報廢約 ${n} 片`, 'bad');
         G.bus.emit('notice', { kind: 'bad', text: `晶圓廠停線：${R.itStop}，約 ${n} 片晶圓報廢`, goto: 'fab' });
       } else if (!R.itStop && R.rate > 0) F.outage = false;
