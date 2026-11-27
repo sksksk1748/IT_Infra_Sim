@@ -62,7 +62,7 @@
       grid.appendChild(h('div', { class: 'card col', style: { gap: '8px' } },
         h('div', { class: 'row between' }, h('b', {}, host.name), h('span', { class: 'chip ' + st.c }, st.t)),
         UI.meter('vCPU', u.vcpu, m.vcpu, ''), UI.meter('記憶體', u.ram, m.ram, ' GB'),
-        h('div', { class: 'row wrap' }, vms.length ? vms.map((v) => h('button', { class: 'chip ' + UI.devStatus(v).c + (V.selVm === v.id ? ' accent' : ''), style: { cursor: 'pointer' }, onclick: () => { V.selVm = v.id; UI.refresh(); } }, v.name)) : h('span', { class: 'small dim' }, '沒有 VM')),
+        h('div', { class: 'row wrap' }, vms.length ? vms.map((v) => h('button', { class: 'chip ' + UI.devStatus(v).c + (V.selVm === v.id ? ' accent' : ''), 'data-hint': 'vm:' + v.id, style: { cursor: 'pointer' }, onclick: () => { V.selVm = v.id; UI.refresh(); } }, v.name)) : h('span', { class: 'small dim' }, '沒有 VM')),
         h('div', { class: 'row wrap' },
           h('button', { class: 'btn xs', onclick: () => { G.Views.rack.sel = host.id; G.Views.rack.rack = host.rack; UI.go('rack'); } }, '在機房查看'),
           vms.length ? h('button', { class: 'btn xs', onclick: () => { const r = G.VM.evacuate(host.id); UI.toast(`維護模式：遷走 ${r.moved} 台 VM${r.failed ? `，${r.failed} 台沒有地方放` : ''}`, r.failed ? 'warn' : 'ok'); UI.refresh(); } }, '維護模式（遷走 VM）') : null)));
@@ -73,7 +73,7 @@
     const [vc, ram, disk] = CAT.vmSize[V.newRole] || [4, 16, 0.2];
     const create = h('div', { class: 'card col', style: { gap: '8px' } },
       h('h3', {}, '建立 VM'),
-      h('select', { id: 'vm-role', onchange: (e) => { V.newRole = e.target.value; UI.refresh(); } }, roles.map((r) => h('option', { value: r, selected: r === V.newRole || null }, `${CAT.roles[r].name}（${CAT.vmSize[r][0]} vCPU · ${CAT.vmSize[r][1]} GB）`))),
+      h('select', { id: 'vm-role', 'data-hint': 'vm-role', onchange: (e) => { V.newRole = e.target.value; UI.refresh(); } }, roles.map((r) => h('option', { value: r, selected: r === V.newRole || null }, `${CAT.roles[r].name}（${CAT.vmSize[r][0]} vCPU · ${CAT.vmSize[r][1]} GB）`))),
       h('div', { class: 'small muted' }, `${vc} vCPU、${ram} GB 記憶體、系統碟 ${disk} TB。作業系統授權 ${U.money(CAT.vmCfg.osLicense)}，約 ${CAT.vmCfg.bootMin} 分鐘開機。${G.VM.sanUp() ? '硬碟會放在 SAN。' : '目前沒有 SAN：硬碟只能放主機本機（不能 HA）。'}`),
       h('button', { class: 'btn primary sm', 'data-hint': 'vm-create', disabled: !c.up || null, style: { alignSelf: 'flex-start' }, onclick: () => { const r = UI.res(G.VM.create(V.newRole)); if (r.ok) V.selVm = r.id; } }, '建立 VM'));
     const phys = Q.devices('server').filter((d) => d.rack && !d.host && d.role && roles.includes(d.role) && !CAT.devices[d.model].hv);
@@ -129,10 +129,10 @@
         h('div', { class: 'small muted' }, Object.entries(p.items).map(([k, v]) => `${k} ${v.toFixed(1)} TB`).join('、') || '還沒有資料'),
         h('div', { class: 'small ' + (p.daysLeft && p.daysLeft < 30 ? 'warn-t' : 'dim') }, p.ratio >= 1 ? '已經放不下了：擴充容量，或把資料搬到別的儲存' : p.used > 0 ? `照目前成長，約 ${Math.round(p.daysLeft)} 天後滿` : ''));
       if (p.kind !== 'local' && !m.shelf) {
-        card.appendChild(h('div', { class: 'seg' }, Object.entries(CAT.raid).map(([k, r]) => h('button', { class: p.raid === k ? 'on' : '', onclick: () => UI.res(G.Stor.setRaid(dev.id, k)) }, r.name))));
+        card.appendChild(h('div', { class: 'seg' }, Object.entries(CAT.raid).map(([k, r]) => h('button', { class: p.raid === k ? 'on' : '', 'data-hint': 'raid:' + dev.id + ':' + k, onclick: () => UI.res(G.Stor.setRaid(dev.id, k)) }, r.name))));
         card.appendChild(h('div', { class: 'tiny dim' }, CAT.raid[p.raid].desc));
       }
-      if (p.kind === 'san') card.appendChild(h('div', { class: 'row between small' }, h('span', { class: 'muted' }, `擴充櫃 ${p.shelves} 台（每台 +${CAT.devices['DS-24'].rawTB} TB 原始容量）`), h('button', { class: 'btn xs', onclick: () => UI.res(G.Act.buyDevice('DS-24')) }, `購買擴充櫃（${U.money(CAT.devices['DS-24'].price)}）`)));
+      if (p.kind === 'san') card.appendChild(h('div', { class: 'row between small' }, h('span', { class: 'muted' }, `擴充櫃 ${p.shelves} 台（每台 +${CAT.devices['DS-24'].rawTB} TB 原始容量）`), h('button', { class: 'btn xs', 'data-hint': 'buy-shelf', onclick: () => UI.res(G.Act.buyDevice('DS-24')) }, `購買擴充櫃（${U.money(CAT.devices['DS-24'].price)}）`)));
       if (p.kind === 'local') card.appendChild(h('div', { class: 'tiny dim' }, '放在主機本機的 VM：主機一壞就停擺，也不能線上遷移。建議把硬碟搬到 SAN。'));
       grid.appendChild(card);
     }

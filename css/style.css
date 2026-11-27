@@ -747,3 +747,11 @@ g.hint-glow .pp-cage { stroke: #f5c518 !important; stroke-width: 2.2 !important;
 .cloud-slot { display: flex; flex-direction: column; gap: 3px; }
 .cloud-slot.on { border-color: var(--accent); background: var(--accent-soft); }
 .cloud-note { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+
+/* 自動破關 */
+.auto-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; max-width: min(720px, calc(100vw - 32px)); padding: 8px 10px 8px 14px; background: var(--bg-2); border: 1px solid var(--accent); border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 13px; }
+.auto-bar .auto-text { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.auto-bar b { white-space: nowrap; color: var(--accent); }
+.auto-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: autoPulse 1s ease-in-out infinite; }
+@keyframes autoPulse { 50% { opacity: .25; } }
+@media (max-width: 720px) { .auto-bar { bottom: 84px; } }

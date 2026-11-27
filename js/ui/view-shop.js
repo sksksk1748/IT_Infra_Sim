@@ -158,7 +158,7 @@
   function ispTab(el, grid) {
     const s = G.S;
     el.appendChild(h('div', { class: 'note', style: { marginBottom: '12px' } }, '企業專線需要前置作業時間才會開通，請提早申請。開通後在「拓撲」把 ISP 節點接到路由器。想要備援，請申請不同業者的線路（路由器需支援 BGP 才能同時使用多條）。', h('button', { class: 'btn ghost xs', style: { marginLeft: '6px' }, onclick: () => UI.openKb('k-isp') }, 'ISP 與專線')));
-    const prov = h('div', { class: 'seg', style: { marginBottom: '12px' } }, Object.entries(CAT.isp.providers).map(([k, p]) => h('button', { class: V.provider === k ? 'on' : '', onclick: () => { V.provider = k; UI.refresh(); } }, p.name)));
+    const prov = h('div', { class: 'seg', style: { marginBottom: '12px' } }, Object.entries(CAT.isp.providers).map(([k, p]) => h('button', { class: V.provider === k ? 'on' : '', 'data-hint': 'isp-prov:' + k, onclick: () => { V.provider = k; UI.refresh(); } }, p.name)));
     el.appendChild(h('div', { class: 'row wrap' }, h('span', { class: 'label' }, '業者'), prov));
     grid.appendChild(h('div', { class: 'card prod' }, thumb('ont', 'ISP 光纖終端設備'), h('span', { class: 'label' }, '開通時由 ISP 安裝'), h('b', {}, 'ISP 光纖終端設備（CPE）'),
       h('p', { class: 'small muted' }, 'ISP 把單模光纖拉進 B1 機房，接在這台終端設備上，再用 SFP+ 或 RJ45 交接給你的邊界路由器。設備費用含在專線月租內。')));

@@ -669,7 +669,7 @@
         memRows.length ? h('div', { class: 'col', style: { gap: '3px' } }, h('div', { class: 'label' }, '實體跳線'), memRows) : null,
         dirRow(l.a, l.b, ls.ab), dirRow(l.b, l.a, ls.ba),
         h('div', { class: 'row wrap' },
-          h('button', { class: 'btn primary sm', onclick: () => UI.linkDialog(l.a, l.b, l.id) }, '編輯 / 升級'),
+          h('button', { class: 'btn primary sm', 'data-hint': 'link-edit:' + l.id, onclick: () => UI.linkDialog(l.a, l.b, l.id) }, '編輯 / 升級'),
           l.status === 'cut' ? h('button', { class: 'btn warn sm', onclick: () => UI.res(G.Act.repairLink(l.id)) }, '派員搶修（3 萬）') : null,
           h('button', { class: 'btn danger sm', onclick: () => UI.confirm('拆除線路', '確定拆除這條線路？（不退費）', '拆除', () => { UI.res(G.Act.deleteLink(l.id)); V.sel = null; }, 'danger') }, '拆除'))));
       return;

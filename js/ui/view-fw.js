@@ -44,7 +44,7 @@
         h('span', {}, h('span', { class: 'dot ' + (r.ok ? 'ok' : 'bad') }), ' ', r.text, h('div', { class: 'mono tiny dim', style: { marginLeft: '14px' } }, r.rule)),
         h('span', { class: 'chip ' + (r.ok ? 'ok' : 'bad') }, r.ok ? '已放行' : '被擋')))));
     const d = V.draft;
-    const sel = (key, opts) => h('select', { id: 'rule-' + key, onchange: (e) => { d[key] = e.target.value; } }, opts.map(([v, t]) => h('option', { value: v, selected: d[key] === v || null }, t)));
+    const sel = (key, opts) => h('select', { id: 'rule-' + key, 'data-hint': 'fw-sel:' + key, onchange: (e) => { d[key] = e.target.value; } }, opts.map(([v, t]) => h('option', { value: v, selected: d[key] === v || null }, t)));
     const zones = Object.keys(G.ZONES).map((z) => [z, `${z}　${G.ZONES[z].name}`]);
     const svcs = Object.keys(G.SVC).map((k) => [k, `${k}　${G.SVC[k].name}（${G.SVC[k].port}）`]);
     const tmpl = [
@@ -62,6 +62,10 @@
       ['據點 DNS', { src: 'WAN', dst: 'SERVERS', svc: 'DNS', action: 'allow' }],
       ['據點分機', { src: 'WAN', dst: 'SERVERS', svc: 'SIP', action: 'allow' }],
       ['分機註冊', { src: 'LAN', dst: 'SERVERS', svc: 'SIP', action: 'allow' }],
+      ['電信進 SBC', { src: 'INTERNET', dst: 'DMZ', svc: 'SIP', action: 'allow' }],
+      ['SBC 轉交換機', { src: 'DMZ', dst: 'SERVERS', svc: 'SIP', action: 'allow' }],
+      ['員工檔案', { src: 'LAN', dst: 'SERVERS', svc: 'SMB', action: 'allow' }],
+      ['員工 ERP', { src: 'LAN', dst: 'SERVERS', svc: 'SQL', action: 'allow' }],
       ['智慧廁所感測器', { src: 'IOT', dst: 'SERVERS', svc: 'MQTT', action: 'allow' }],
     ].concat(Q.unlocked(CAT.fab) ? [
       ['工程師看 MES', { src: 'LAN', dst: 'OT', svc: 'WEB', action: 'allow' }],

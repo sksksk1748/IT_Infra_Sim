@@ -191,7 +191,8 @@
     /* 電源櫃、BBU 放 AI 機櫃最下面；網路設備由上往下放；其他由下往上 */
     const topDown = ['router', 'firewall', 'switch', 'wlc'].includes(m.cat);
     /* AI 設備優先放 AI 機櫃，一般設備優先放一般機櫃 */
-    const racks = s.racks.slice().sort((a, b) => ((a.type === 'ai') === !!m.ai ? 0 : 1) - ((b.type === 'ai') === !!m.ai ? 0 : 1));
+    /* 一般設備（AC 電源）不自動裝進 AI 機櫃：AI 機櫃靠電源櫃的 54V 匯流排供電，電源櫃一壞會整櫃斷電 */
+    const racks = s.racks.filter((r) => r.type !== 'ai' || m.ai).sort((a, b) => ((a.type === 'ai') === !!m.ai ? 0 : 1) - ((b.type === 'ai') === !!m.ai ? 0 : 1));
     let why = null;
     for (const r of racks) {
       const bad = Act.rackCheck(d, r.id);
@@ -201,6 +202,17 @@
     }
     if (!s.racks.length) return err('還沒有機櫃，請先採購 42U 機櫃');
     return err(why || '所有機櫃都滿了，請再採購一座機櫃');
+  };
+  /** 有沒有機櫃放得下這台設備（空間、電力都夠）：不真的上架，給提示判斷要不要先買機櫃 */
+  Act.canInstall = (id) => {
+    const s = G.S, d = s.devices[id];
+    if (!d) return false;
+    const m = CAT.devices[d.model];
+    return s.racks.some((r) => {
+      if ((r.type === 'ai' && !m.ai) || Act.rackCheck(d, r.id)) return false;
+      for (let u = 1; u <= CAT.rack.units - m.u + 1; u++) if (Act.fits(r.id, u, m.u, d.id)) return true;
+      return false;
+    });
   };
   Act.uninstallDevice = (id) => {
     const d = G.S.devices[id];

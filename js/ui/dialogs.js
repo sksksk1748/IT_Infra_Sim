@@ -109,7 +109,7 @@
       const stepper = h('div', { class: 'stepper' },
         h('button', { onclick: () => { spec.count = Math.max(1, spec.count - 1); render(); }, 'aria-label': '減少' }, '−'),
         h('span', { class: 'n' }, String(spec.count)),
-        h('button', { onclick: () => { spec.count = Math.min(8, spec.count + 1); render(); }, 'aria-label': '增加' }, '+'));
+        h('button', { 'data-hint': 'link-count+', onclick: () => { spec.count = Math.min(8, spec.count + 1); render(); }, 'aria-label': '增加' }, '+'));
       body.appendChild(h('div', { class: 'row wrap', style: { gap: '18px', alignItems: 'flex-end' } },
         h('div', {}, h('div', { class: 'label', style: { marginBottom: '6px' } }, '速率'), seg),
         h('div', {}, h('div', { class: 'label', style: { marginBottom: '6px' } }, '條數（LACP 聚合）'), stepper),
@@ -154,7 +154,10 @@
 
   /** 選擇連線目標（例如樓層上行到哪台核心） */
   UI.pickTarget = (from, filter, title) => {
-    const cands = Object.values(G.S.devices).filter((d) => d.rack && d.id !== from && (!filter || filter(d)));
+    /* 核心交換器排前面，還沒跟這個節點連線的又更前面（例如樓層的第二條上行，要接到「另一台」核心） */
+    const linked = new Set(Q.linksOf(from).map((l) => Q.other(l, from)));
+    const rank = (d) => (linked.has(d.id) ? 2 : 0) + (Q.isL3(d) ? 0 : 1);
+    const cands = Object.values(G.S.devices).filter((d) => d.rack && d.id !== from && (!filter || filter(d))).sort((x, y) => rank(x) - rank(y));
     const body = h('div', { class: 'col' });
     let m = null;
     if (!cands.length) body.appendChild(h('div', { class: 'note warn' }, '沒有可連線的設備。請先到「採購」買交換器，並在「機房」安裝上架。'));
@@ -293,7 +296,7 @@
     if (d.rack && !CAT.infra(m)) acts.appendChild(h('button', { class: 'btn sm', 'data-hint': 'patch-dev:' + id, onclick: () => { const V = G.Views.rack; V.mode = 'patch'; V.rack = d.rack; if (G.PatchUI) G.PatchUI.sel = null; UI.go('rack'); } }, '實體接線'));
     if (!d.rack) acts.appendChild(h('button', { class: 'btn primary sm', onclick: () => UI.res(G.Act.autoInstall(id)) }, '自動上架'));
     if (G.M3 && G.M3.has(d.model)) acts.appendChild(h('button', { class: 'btn sm', onclick: () => G.M3.open([d.model], m.name) }, '3D 外觀'));
-    if (d.status === 'failed') acts.appendChild(h('button', { class: 'btn warn sm', onclick: () => UI.res(G.Act.rma(id)) }, `RMA 送修（${U.money(m.price * 0.15)}）`));
+    if (d.status === 'failed') acts.appendChild(h('button', { class: 'btn warn sm', 'data-hint': 'rma:' + id, onclick: () => UI.res(G.Act.rma(id)) }, `RMA 送修（${U.money(m.price * 0.15)}）`));
     acts.appendChild(h('button', { class: 'btn sm', onclick: () => {
       const inp = h('input', { type: 'text', id: 'rename-' + id, value: d.name, maxlength: 16 });
       UI.modal({ title: '重新命名', body: [inp], blocking: true, actions: [{ label: '取消', kind: 'ghost' }, { label: '確定', kind: 'primary', onClick: () => UI.res(G.Act.renameDevice(id, inp.value)) }] });
@@ -337,7 +340,7 @@
       h('button', { class: 'btn sm', disabled: !hosts.length || null, onclick: () => { if (sel.value) UI.res(G.VM.migrate(id, sel.value)); } }, v.disk === 'san' ? '線上遷移（vMotion）' : '冷遷移')));
     card.appendChild(h('div', { class: 'row wrap' },
       h('button', { class: 'btn primary sm', onclick: () => UI.go('sys:vm') }, '虛擬化管理'),
-      v.disk !== 'san' ? h('button', { class: 'btn sm', disabled: !G.VM.sanUp() || null, onclick: () => UI.res(G.VM.toSan(id)) }, '硬碟搬到 SAN') : null,
+      v.disk !== 'san' ? h('button', { class: 'btn sm', 'data-hint': 'vm-san:' + id, disabled: !G.VM.sanUp() || null, onclick: () => UI.res(G.VM.toSan(id)) }, '硬碟搬到 SAN') : null,
       h('button', { class: 'btn danger sm', onclick: () => UI.confirm('刪除 VM', `刪除 ${v.name}？上面的服務會立刻停止。`, '刪除', () => UI.res(G.VM.remove(id)), 'danger') }, '刪除 VM')));
     return card;
   };

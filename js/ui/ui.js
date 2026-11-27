@@ -120,13 +120,14 @@
     els.speed = h('div', { class: 'speed', role: 'group', 'aria-label': '遊戲速度' });
     els.kpis = h('div', { class: 'kpis' });
     els.missionBtn = h('button', { class: 'btn sm', onclick: () => UI.toggleSide() }, '任務');
+    els.autoBtn = h('button', { class: 'btn sm', title: '照著提示自動完成任務（Esc 停止）', onclick: () => G.Auto.toggle() }, '自動');
     els.themeBtn = h('button', { class: 'btn sm icon', onclick: () => UI.setTheme(U.isDark() ? 'light' : 'dark') });
     renderThemeBtn();
     const top = h('header', { class: 'topbar' },
       h('div', { class: 'brand' }, UI.logo(30), h('div', {}, h('div', { class: 'name' }, '萬人網管'), h('div', { class: 'sub' }, 'NOVALUX HQ · 23F + B1 MDF'))),
       h('div', { class: 'clock' }, h('div', { class: 'col', style: { gap: '0' } }, els.clockDay, els.clockTime), els.speed),
       els.kpis,
-      h('div', { class: 'top-actions' }, els.themeBtn, els.missionBtn, h('button', { class: 'btn sm', onclick: () => UI.menu(), 'aria-label': '選單' }, '選單')));
+      h('div', { class: 'top-actions' }, els.themeBtn, els.autoBtn, els.missionBtn, h('button', { class: 'btn sm', onclick: () => UI.menu(), 'aria-label': '選單' }, '選單')));
     els.rail = h('nav', { class: 'rail', 'aria-label': '主要功能' }, h('div', { class: 'plate' }, 'NX-CORE 48P'));
     NAV.forEach((n, i) => {
       const b = h('button', { class: 'port', 'data-hint': 'nav:' + n.id, onclick: () => UI.go(n.id), title: n.label },
@@ -699,6 +700,7 @@
       requestAnimationFrame(() => { dirty = false; UI.refresh(); });
     });
     G.bus.on('hint', () => { sideDirty = true; });
+    G.bus.on('auto', (on) => { if (els.autoBtn) { els.autoBtn.textContent = on ? '停止自動' : '自動'; els.autoBtn.classList.toggle('primary', on); } });
     G.bus.on('notice', (n) => UI.toast(n.text, n.kind || 'info', { goto: n.goto }));
     G.bus.on('alert', (a) => { if (a.sev === 'crit' && !a.repeat) UI.toast('告警：' + a.text, 'bad', { goto: 'noc' }); });
     G.bus.on('ticket', (t) => {
