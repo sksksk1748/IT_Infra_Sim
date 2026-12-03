@@ -559,6 +559,7 @@
           G.Cloud && G.Cloud.configured() ? h('button', { class: 'btn', 'data-hint': 'menu-cloud', onclick: () => { close(); UI.cloud(); } }, '雲端存檔（Google 帳號）') : null,
           h('button', { class: 'btn', onclick: () => { close(); UI.help(); } }, '操作說明'),
           h('button', { class: 'btn', onclick: () => { close(); UI.go('noc'); UI.showLog(); } }, '營運日誌'),
+          G.Auto && G.Auto.log.length && G.Auto._s === s ? h('button', { class: 'btn', onclick: () => { close(); G.Auto.showLog(); } }, '自動破關紀錄') : null,
           h('button', { class: 'btn danger', onclick: () => { close(); UI.confirm('回到標題畫面', '目前進度會先自動存檔。', '回到標題', () => { G.State.save(); UI.title(); }); } }, '回到標題')),
         h('div', { class: 'row wrap', style: { marginTop: '4px' } }, h('span', {}, '畫面外觀'), UI.themeSeg()),
         h('div', { class: 'row wrap', style: { marginTop: '4px', alignItems: 'flex-start' } }, h('span', {}, '難度'), UI.diffSeg(() => G.Q.diff() === G.DIFF[s.diff] ? s.diff : 'normal', (k) => { s.diff = k; G.State.save(); UI.toast(`難度改成「${G.DIFF[k].name}」`, 'ok'); UI.refresh(); })),
