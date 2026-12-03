@@ -16,6 +16,8 @@
   const own = (pred) => devs().some(pred);
   const inRack = (pred) => devs().some((d) => d.rack && pred(d));
   const first = (pred) => devs().find((d) => d.rack && pred(d)) || null;
+  /** 新設備要接的核心：割接期間不要再接到要下架的舊核心 */
+  const mainCore = () => { const c = S().cut, old = c && G.Cut && !G.Cut.removed() ? c.old : null; return first((d) => isCore(d) && d.id !== old) || first(isCore); };
   const canRole = (d, r) => (mOf(d).roles || []).includes(r);
   const linkedTo = (d, pred) => !!d && Q.linksOf(d.id).some((l) => { const o = G.S.devices[Q.other(l, d.id)]; return !!o && pred(o); });
   const serverLinked = (d) => (d.host ? !!G.S.devices[d.host] && serverLinked(G.S.devices[d.host]) : Q.linksOf(d.id).some((l) => ['switch', 'firewall'].includes(Q.nodeKind(Q.other(l, d.id)))));
@@ -111,7 +113,11 @@
       install(mOf({ model }).cat, () => withRole() + devs().filter((d) => d.rack && free(d)).length >= n, `新的 ${nameOf(model)}`),
       roleStep(r, () => withRole() >= n),
       link(`在「拓撲」把 ${CAT.roles[r].name}伺服器接到${linkTo ? '對應的交換器' : '核心交換器'}：按「連線」，依序點兩台，再按「建立連線」`,
-        () => devs().find((d) => d.role === r && d.rack && !serverLinked(d)), () => first(linkTo || isCore), () => roleUp(r, n)),
+        () => {
+          /* 服務跑在 VM 上：要接的是它所在的虛擬化主機（VM 在拓撲上沒有網路孔） */
+          const d = devs().find((x) => x.role === r && x.rack && !serverLinked(x));
+          return d && d.host && G.S.devices[d.host] ? G.S.devices[d.host] : d;
+        }, () => (linkTo ? first(linkTo) : mainCore()), () => roleUp(r, n)),
     ];
   };
 
@@ -164,7 +170,7 @@
       steps.push(link('在「拓撲」把新的路由器接到防火牆（防火牆介面選「外部 OUTSIDE」）', () => first(better), () => first(catIs('firewall')), () => fwLink(better, 'outside')), ...ispSteps());
     } else {
       steps.push(link('在「拓撲」把路由器接到新的防火牆（外部 OUTSIDE）', () => first(catIs('router')), () => first(better), () => fwLink(catIs('router'), 'outside')),
-        link('在「拓撲」把新的防火牆接到核心交換器（內部 INSIDE）', () => first(better), () => first(isCore), () => fwLink(isCore, 'inside')));
+        link('在「拓撲」把新的防火牆接到核心交換器（內部 INSIDE）', () => first(better), () => mainCore(), () => fwLink(isCore, 'inside')));
       const dmz = first((d) => catIs('switch')(d) && !Q.isL3(d) && !mOf(d).ai);
       if (dmz) steps.push(linkZone('把 DMZ 交換器也接回新的防火牆（介面選「DMZ」）', () => dmz, () => first(better), 'dmz', () => fwLink((o) => o.id === dmz.id, 'dmz')));
     }
@@ -205,12 +211,35 @@
     ];
     for (const i of [0, 1]) {
       steps.push(link(`在「拓撲」把路由器接到新的防火牆 ${i + 1}（外部 OUTSIDE）`, () => first(catIs('router')), nf(i), has(i, 'outside')),
-        link(`在「拓撲」把新的防火牆 ${i + 1} 接到核心交換器（內部 INSIDE）`, nf(i), () => first(isCore), has(i, 'inside')));
+        link(`在「拓撲」把新的防火牆 ${i + 1} 接到核心交換器（內部 INSIDE）`, nf(i), () => mainCore(), has(i, 'inside')));
     }
     steps.push(link('在「拓撲」把兩台新的防火牆互連（HA 同步線）', nf(0), nf(1), has(0, 'ha')));
     const dmz = first((d) => catIs('switch')(d) && !Q.isL3(d) && !mOf(d).ai);
     if (dmz) steps.push(linkZone('把 DMZ 交換器也接回新的防火牆（介面選「DMZ」）', () => dmz, nf(0), 'dmz', () => fwLink((o) => o.id === dmz.id, 'dmz')));
     return steps;
+  };
+  /** 割接：MOP 以外、後來才接到舊核心的設備（例如割接前新接的主機）。舊核心的上行搬走後它就成了孤島：先接到新核心，舊的線等下架時再拆 */
+  const cutStray = () => {
+    const c = S().cut;
+    if (!c || !S().devices[c.neu] || c.done) return [];
+    /* 接到新核心、但用的是原廠沒開的埠（不在 MOP 裡的埠預設 shutdown）：把埠的用途設定好 */
+    for (const l of Q.linksOf(c.neu)) {
+      const far = Q.other(l, c.neu), fd = S().devices[far];
+      if (!fd || Q.isL3(fd) || far.startsWith('F:')) continue;
+      for (const m of l.members || []) {
+        const pid = l.a === c.neu ? m.ap : m.bp;
+        const code = G.Phys.mState(l, m).code;
+        if (code !== 'shut' && code !== 'vlan') continue;
+        const role = G.Phys.roleFor(far), rn = G.Phys.ROLES[role].name;
+        return [{ text: `新核心的 ${pn(c.neu, pid)} 接了 ${fd.name}，但這個埠${code === 'shut' ? '還沒有設定（原廠只開了 MOP 裡的埠）' : '設定的用途不對'}：點這個埠，把「埠的設定」改成「${rn}」`,
+          short: `埠設定成「${rn}」`, go: openPort(c.neu, pid), path: portPath(c.neu, pid, { k: 'pp-role', t: `埠的設定選「${rn}」` }),
+          done: () => !G.Phys.planErr(c.neu, pid, far) }];
+      }
+    }
+    if (!S().devices[c.old] || !G.Cut.movedAll()) return [];
+    const stray = Q.linksOf(c.old).map((l) => S().devices[Q.other(l, c.old)]).find((d) => d && !Q.isL3(d) && !Q.linkBetween(d.id, c.neu).length);
+    return stray ? [link(`${stray.name} 還接在舊核心上（不在 MOP 裡），舊核心已經沒有上行了：在「拓撲」把它接到新核心 ${S().devices[c.neu].name}`,
+      () => stray, () => S().devices[c.neu], () => !!Q.linkBetween(stray.id, c.neu).length)] : [];
   };
   const diagnose = () => {
     const sim = G.R.sim;
@@ -226,6 +255,16 @@
     const todo = (i) => { const def = G.INC[i.type]; return (!def.actions || def.actions.some((a) => a.verdict === 'good' && !i.acts[a.id] && (!a.avail || a.avail(G.S, i)))) && !Object.values(i.acts).some((x) => !x.done); };
     const inc = G.Ev.visible().find((i) => i.status === 'active' && (i.sev === 'crit' || i.sev === 'high') && todo(i));
     if (inc) return [{ text: `先處理事件：${inc.title}（到「事件」選擇應變行動）`, short: '先處理這個事件', go: 'inc:' + inc.id, path: ['nav:inc'], done: () => inc.status !== 'active' }];
+    const cs = cutStray();
+    if (cs.length) return cs;
+    /* 虛擬化主機或 SAN 沒接上網路：上面的 VM 全都連不到 */
+    const lone = devs().find((d) => d.rack && ((G.VM.isHost(d) && G.VM.vms().some((v) => v.host === d.id)) || CAT.devices[d.model].san) && !serverLinked(d));
+    if (lone) return [link(`${lone.name} 沒有接上網路，上面的 VM 都連不到：在「拓撲」把它接到核心交換器（25G）`, () => lone, () => mainCore(), () => serverLinked(lone))];
+    /* SAN 滿了：硬碟放在 SAN 上的 VM 全部停擺，先擴充 */
+    if (G.R.stor && G.R.stor.sanFull) { const st = raidSteps().filter((x) => { try { return !x.done(); } catch (e) { return true; } }); if (st.length) return st; }
+    /* 據點：SD-WAN 集中器掉線、專線塞爆 */
+    const sr = siteRules().filter((x) => { try { return !x.done(); } catch (e) { return true; } });
+    if (sr.length) return sr;
     /* 設備之間的線路滿載（例如防火牆 ⇄ 核心只有一條 10G）：加開條數做 LACP 聚合 */
     const hotL = Object.values(G.S.links).filter((l) => l.status === 'up' && !l.a.startsWith('F:') && !l.b.startsWith('F:') && sim.links[l.id] && sim.links[l.id].util >= 0.95)
       .sort((a, b) => sim.links[b.id].util - sim.links[a.id].util)[0];
@@ -291,11 +330,26 @@
     const W = G.R.wan;
     if (!W) return [];
     const out = [];
+    /* SD-WAN 集中器沒接上（例如換防火牆時被拔掉了）：用 SD-WAN 的據點走隧道的流量全都到不了總部 */
+    const hub = first((d) => d.rack && (d.model === 'SDW-HUB' || d.role === 'sdwan'));
+    if (hub && !serverLinked(hub) && G.SITE_IDS.some((id) => S().wan.sites[id] && S().wan.sites[id].sdwan)) {
+      out.push(linkZone('SD-WAN 集中器沒有接上（換防火牆時被拔掉了？）：在「拓撲」把它接回防火牆，介面選「DMZ」', () => hub,
+        () => first((d) => d.rack && catIs('firewall')(d)), 'dmz', () => serverLinked(hub)));
+    }
     for (const id of G.SITE_IDS) {
-      const x = W.sites[id];
-      if (!x || !x.open || !x.up || !x.cls) continue;
+      const x = W.sites[id], w = S().wan.sites[id];
+      if (!x || !x.open || !x.up || !x.cls || !w) continue;
       if (x.cls.inet && x.cls.inet.ratio < 0.5 && !x.sd) out.push(rule('WAN', 'INTERNET', 'WEB'), rule('WAN', 'INTERNET', 'DNS'));
       if (x.mos !== undefined && x.mos !== null && x.mos < 2) out.push(rule('WAN', 'SERVERS', 'SIP'));
+      /* 專線塞爆（ERP 送達率 < 90%）：上網、大檔案也擠在專線上。加一條當地寬頻、開 SD-WAN，讓它們改走寬頻，專線留給 ERP */
+      const e = x.cls.erp;
+      if (e && (e.path === 'mpls' || e.path === 'iplc') && !e.blocked && e.ratio < 0.9 && !x.sd) {
+        if (!w.links.some((l) => l.type === 'inet')) out.push(wanLine(id, 'inet', () => hasLine(id, 'inet')));
+        else if (G.Wan.hubs().length && !w.sdwan) {
+          out.push({ text: `${G.SITES[id].name}的專線塞爆了（ERP 只送達 ${Math.round(e.ratio * 100)}%）：勾選「SD-WAN」，上網和大檔案改走當地寬頻，專線留給 ERP`,
+            short: '勾選 SD-WAN', go: 'wan:' + id, path: ['nav:wan', 'wan-site:' + id, 'sdwan:' + id], done: () => S().wan.sites[id].sdwan });
+        }
+      }
     }
     return out;
   };
@@ -323,13 +377,26 @@
   /** 嚴重 / 高優先的報修 → 可以照著做的修法步驟（沒有對應就回傳 null，提示只帶你到那一頁） */
   H.ticketFix = (tk) => {
     const fwBlock = tk.goto === 'fw';
+    /* 割接後還掛在舊核心上的設備：它上面的服務全都斷了，各種報修都是它造成的 */
+    if (['nofile', 'nodb', 'noad', 'siteslow', 'sitedown', 'floordown'].includes(tk.kind)) { const cs = cutStray(); if (cs.length) return cs; }
     switch (tk.kind) {
       case 'pbxdown': return H['c7-pbx']().concat(S().fw.segmentation ? [rule('LAN', 'SERVERS', 'SIP')] : []);
       case 'trunk': return H['c7-pbx']().concat(H['c7-sbc']());
       case 'voip': return G.R.voice && G.R.voice.active && !S().voice.qos ? [H['c7-voice']()[0]] : null;
-      case 'noad': return serverRole('ad', 'SV-1U', '通用伺服器就能當 AD / DNS / DHCP');
-      case 'nofile': return fwBlock ? [rule('LAN', 'SERVERS', 'SMB')] : serverRole('file', 'ST-4U', '儲存伺服器，有 25G 網卡');
-      case 'nodb': return fwBlock ? [rule('LAN', 'SERVERS', 'SQL')] : serverRole('db', 'SV-1U', '資料庫要放在內部伺服器區');
+      case 'filefull': { const st = raidSteps(); return st.length ? st : null; }
+      case 'nofile': case 'nodb': case 'noad': {
+        /* 服務跑在 VM 上、而 VM 停擺：多半是 SAN 滿了或主機沒接網路 */
+        const r = { nofile: 'file', nodb: 'db', noad: 'ad' }[tk.kind];
+        const vm = devs().find((d) => d.role === r && d.host);
+        if (vm && !roleUp(r)) {
+          if (G.R.stor && G.R.stor.sanFull && vm.disk === 'san') { const st = raidSteps(); if (st.length) return st; }
+          const host = G.S.devices[vm.host];
+          if (host && !serverLinked(host)) return [link(`${CAT.roles[r].name} VM 所在的 ${host.name} 沒有接上網路：在「拓撲」把它接到核心交換器（25G）`, () => host, () => mainCore(), () => serverLinked(host))];
+        }
+        if (tk.kind === 'nodb') return fwBlock ? [rule('LAN', 'SERVERS', 'SQL')] : serverRole('db', 'SV-1U', '資料庫要放在內部伺服器區');
+        if (tk.kind === 'noad') return serverRole('ad', 'SV-1U', '通用伺服器就能當 AD / DNS / DHCP');
+        return fwBlock ? [rule('LAN', 'SERVERS', 'SMB')] : serverRole('file', 'ST-4U', '儲存伺服器，有 25G 網卡');
+      }
       case 'fw': return [rule('LAN', 'INTERNET', 'WEB')];
       case 'dns': return [rule('LAN', 'INTERNET', 'DNS'), rule('SERVERS', 'INTERNET', 'DNS')];
       case 'sitedown': case 'siteslow': {
@@ -365,7 +432,7 @@
   H['c1-core'] = () => [buy('CX-6400', () => own(isCore), '48 個光纖埠，以後接很多樓層也夠'), install('switch', () => inRack(isCore), '核心交換器')];
   H['c1-wire'] = () => [
     link('在「拓撲」連線：路由器 ⇄ 防火牆（防火牆介面選「外部 OUTSIDE」）', () => first(catIs('router')), () => first(catIs('firewall')), () => fwLink(catIs('router'), 'outside')),
-    link('在「拓撲」連線：防火牆 ⇄ 核心交換器（防火牆介面選「內部 INSIDE」）', () => first(catIs('firewall')), () => first(isCore), () => fwLink(isCore, 'inside')),
+    link('在「拓撲」連線：防火牆 ⇄ 核心交換器（防火牆介面選「內部 INSIDE」）', () => first(catIs('firewall')), () => mainCore(), () => fwLink(isCore, 'inside')),
   ];
   H['c1-isplink'] = ispSteps;
   H['c1-ad'] = () => serverRole('ad', 'SV-1U', '通用伺服器就能當 AD / DNS / DHCP');
@@ -383,7 +450,7 @@
   H['c2-floors'] = () => { const fid = nextFloor(['3F', '4F', '5F', '6F', '7F', '8F'], 0.85); return fid ? floorSteps(fid, 0.85) : []; };
   H['c2-park'] = () => floorSteps('B2', 0.9);
   H['c2-wlc'] = () => [buy('WC-500', () => own(catIs('wlc'))), install('wlc', () => inRack(catIs('wlc')), '無線控制器'),
-    link('在「拓撲」把無線控制器接到核心交換器', () => devs().find((d) => d.rack && catIs('wlc')(d) && !serverLinked(d)), () => first(isCore), () => devs().some((d) => d.rack && catIs('wlc')(d) && serverLinked(d)))];
+    link('在「拓撲」把無線控制器接到核心交換器', () => devs().find((d) => d.rack && catIs('wlc')(d) && !serverLinked(d)), () => mainCore(), () => devs().some((d) => d.rack && catIs('wlc')(d) && serverLinked(d)))];
   H['c2-dhcp'] = () => [{ text: '到「防火牆 → 網段規劃」把「員工無線」網段調大（例如 /20），讓每支手機、筆電都拿得到 IP', short: '把員工無線調大', go: 'fw:net', path: ['nav:fw', 'tab:fw:net', 'subnet:wifi'], done: () => !G.R.sim || Q.hosts(S().subnets.wifi) - 1 >= G.R.sim.dhcp.wifi.need },
     { text: '「員工有線」網段也要夠大（每層樓一個 VLAN，例如 /22）', short: '調整員工有線', go: 'fw:net', path: ['nav:fw', 'tab:fw:net', 'subnet:wired'], done: () => !G.R.sim || Q.hosts(S().subnets.wired) - 1 >= G.R.sim.dhcp.wired.worst }];
   H['c2-sat'] = () => [...diagnose(), look('到「監控」找出瓶頸：WAN、樓層上行、Wi-Fi 容量或防火牆效能', 'noc', () => false)];
@@ -459,7 +526,9 @@
     ? [look('到「事件」處理正在發生的攻擊：先遏制、再根除、最後復原', 'inc', () => false)]
     : [skip('攻擊行動還沒結束：等下一波攻擊（可以按 ⏭ 快轉），發生時到「事件」先遏制、再根除、最後復原', () => false)]);
   H['c5-grade'] = () => [...auditSteps(), look('到「防火牆 → 資安健檢」逐項處理', 'fw:audit', () => false)];
-  H['c5-rating'] = () => [...diagnose(), look('穩定的服務與正確的事件處理都會提升評價：到「監控」看看還有哪裡不穩', 'noc', () => false)];
+  H['c5-rating'] = () => (!S().obj['c5-survive']
+    ? [skip('評價要等攻擊行動結束後才算：先撐過三天的攻擊（可以按 ⏭ 快轉），期間把服務維持穩定', () => false)]
+    : [...diagnose(), look('穩定的服務與正確的事件處理都會提升評價：到「監控」看看還有哪裡不穩', 'noc', () => false)]);
 
   /* ---------- 第六章 ---------- */
   const aiRack = () => S().racks.some((r) => r.type === 'ai');
@@ -483,13 +552,29 @@
   H['c7-canteen'] = () => { const fid = nextFloor(['22F', '23F'], 0.9); return fid ? floorSteps(fid, 0.9) : []; };
   H['c7-lunch'] = () => [{ text: '午餐尖峰 AP 不夠：到 22F / 23F 按「自動規劃 AP」（照人數規劃），或改用 Wi-Fi 6E', short: '按「自動規劃 AP」', go: 'floor:22F', path: ['nav:floor', 'floor:22F', 'autoplan@22F', 'autoplan-ok'], done: () => false }];
   H['c7-pbx'] = () => [buy('PX-500', () => own((d) => d.model === 'PX-500' || d.role === 'pbx')), install('server', () => inRack((d) => d.model === 'PX-500' || d.role === 'pbx'), '電話交換機'),
-    link('在「拓撲」把電話交換機接到核心交換器', () => devs().find((d) => d.rack && (d.model === 'PX-500') && !serverLinked(d)), () => first(isCore), () => roleUp('pbx')),
+    link('在「拓撲」把電話交換機接到核心交換器', () => devs().find((d) => d.rack && (d.model === 'PX-500') && !serverLinked(d)), () => mainCore(), () => roleUp('pbx')),
     { text: '到「系統 → 語音」申請 SIP 中繼（外線），客服中心建議 240 路', short: '申請外線', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'trunk:240'], done: () => S().voice.trunk > 0 || S().voice.next > 0 }];
   H['c7-sbc'] = () => [buy('SBC-2', () => own((d) => d.model === 'SBC-2')), install('server', () => inRack((d) => d.model === 'SBC-2'), 'SBC'),
     link('在「拓撲」把 SBC 接到防火牆的 DMZ 介面', () => first((d) => d.model === 'SBC-2'), () => first(catIs('firewall')), () => G.Sec.serverZones('sbc').some((x) => x.zone === 'DMZ')),
     rule('INTERNET', 'DMZ', 'SIP'), rule('DMZ', 'SERVERS', 'SIP')];
-  H['c7-voice'] = () => [{ text: '到「系統 → 語音」啟用語音 QoS', short: '啟用語音 QoS', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'qos'], done: () => S().voice.qos },
-    look('用「系統 → 語音」的 Erlang B 試算調整外線路數，讓阻塞率 < 2%', 'sys:voice', () => false)];
+  H['c7-voice'] = () => {
+    const qos = { text: '到「系統 → 語音」啟用語音 QoS', short: '啟用語音 QoS', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'qos'], done: () => S().voice.qos };
+    const v = G.R.voice, vs = S().voice;
+    if (!vs.qos) return [qos];
+    /* 外線不夠：照 Erlang B 加大 SIP 中繼（已經在改就等它生效） */
+    if (v && v.active && v.blocking >= 0.02) {
+      if (vs.next) return [skip(`SIP 中繼正在調整成 ${vs.next} 路：等它生效（可以按 ⏭ 快轉）`, () => !S().voice.next)];
+      const n = Object.keys(CAT.voice.trunks).map(Number).sort((a, b) => a - b).find((x) => x > (vs.trunk || 0));
+      if (n) return [{ text: `外線阻塞率 ${(v.blocking * 100).toFixed(1)}% 太高：到「系統 → 語音」用 Erlang B 試算，把 SIP 中繼加大到 ${n} 路`, short: `中繼加到 ${n} 路`, go: 'sys:voice',
+        path: ['nav:sys', 'tab:sys:voice', 'trunk:' + n], done: () => (S().voice.next || S().voice.trunk) >= n }];
+    }
+    /* 通話品質差：語音封包卡在滿載的線路或設備上，先把瓶頸解掉 */
+    if (v && v.active && v.mos != null && v.mos < 4) {
+      const fix = diagnose();
+      if (fix.length) return fix;
+    }
+    return [skip('條件要在客服電話量夠多（上班時間）的時候累積 2 小時：外線阻塞率 < 2%、MOS ≥ 4。尖峰時線路一塞 MOS 就會掉，可以到「監控」看哪條線路滿載（可以按 ⏭ 快轉）', () => false)];
+  };
   const wanLine = (id, type, done) => ({ text: `到「據點」選${G.SITES[id].name}，申請 ${CAT.wan.types[type].name}`, short: `申請 ${CAT.wan.types[type].short || type}`, go: 'wan:' + id,
     path: () => ['nav:wan', 'wan-site:' + id, 'wan-type:' + type + '@' + id, (G.Views.wan && document.querySelector(`[data-hint="wan-type:${type}@${id}"].on`)) ? 'wan-order@' + id : null], done });
   const hasLine = (id, type) => (S().wan.sites[id].links || []).some((l) => l.type === type);
@@ -503,12 +588,12 @@
     link('在「拓撲」把 SD-WAN 集中器接到防火牆的 DMZ', () => first((d) => d.model === 'SDW-HUB'), () => first(catIs('firewall')), () => devs().some((d) => d.model === 'SDW-HUB' && d.rack && serverLinked(d))),
     ...['tc', 'ks'].map((id) => ({ text: `到「據點」選${G.SITES[id].name}，勾選「SD-WAN」`, short: '勾選 SD-WAN', go: 'wan:' + id, path: ['nav:wan', 'wan-site:' + id, 'sdwan:' + id], done: () => S().wan.sites[id].sdwan }))];
   H['c7-cloud'] = () => [svc('m365', 'wan:cloud'), svc('mfa')];
-  H['c7-sites'] = () => [...siteRules(), ...diagnose(), look('到「據點」看哪一類應用卡住了：頻寬、延遲、防火牆規則，還是晚上的國際網路', 'wan', () => false)];
+  H['c7-sites'] = () => [...diagnose(), look('到「據點」看哪一類應用卡住了：頻寬、延遲、防火牆規則，還是晚上的國際網路', 'wan', () => false)];
 
   /* ---------- 第八章 ---------- */
   H['c8-cluster'] = () => [buy('HV-2U', () => devs().filter((d) => d.model === 'HV-2U').length >= 3, '要三台'), buy('SAN-5K', () => own((d) => d.model === 'SAN-5K')),
     install('server', () => devs().filter((d) => d.rack && d.model === 'HV-2U').length >= 3, '虛擬化主機'), install('storage', () => inRack((d) => d.model === 'SAN-5K'), 'SAN'),
-    link('在「拓撲」把虛擬化主機與 SAN 接到核心交換器（25G）', () => devs().find((d) => d.rack && (d.model === 'HV-2U' || d.model === 'SAN-5K') && !serverLinked(d)), () => first(isCore),
+    link('在「拓撲」把虛擬化主機與 SAN 接到核心交換器（25G）', () => devs().find((d) => d.rack && (d.model === 'HV-2U' || d.model === 'SAN-5K') && !serverLinked(d)), () => mainCore(),
       () => devs().filter((d) => d.rack && (d.model === 'HV-2U' || d.model === 'SAN-5K')).every(serverLinked)),
     { text: '到「系統 → 虛擬化」確認 HA 已開啟', short: '開啟 HA', go: 'sys:vm', path: ['nav:sys', 'tab:sys:vm', 'vm-ha'], done: () => S().vm.ha }];
   /** 建立一台指定角色的 VM：先在選單選好角色，再按「建立 VM」（建好就算，不用等開機） */
@@ -531,7 +616,7 @@
     /* 壞掉一台主機後放不下所有 VM：再加一台虛擬化主機 */
     const more = c.n1 ? [] : [buy('HV-2U', () => devs().filter((d) => d.model === 'HV-2U').length > n || G.VM.cluster().n1, '再加一台主機，壞一台也放得下'),
       install('server', () => !devs().some((d) => d.model === 'HV-2U' && !d.rack), '虛擬化主機'),
-      link('在「拓撲」把新的虛擬化主機接到核心交換器（25G）', () => devs().find((d) => d.rack && d.model === 'HV-2U' && !serverLinked(d)), () => first(isCore), () => !devs().some((d) => d.rack && d.model === 'HV-2U' && !serverLinked(d)))];
+      link('在「拓撲」把新的虛擬化主機接到核心交換器（25G）', () => devs().find((d) => d.rack && d.model === 'HV-2U' && !serverLinked(d)), () => mainCore(), () => !devs().some((d) => d.rack && d.model === 'HV-2U' && !serverLinked(d)))];
     return [...vmSanSteps(), ...more, look('到「系統 → 虛擬化」：壞掉一台主機後，剩下的記憶體要放得下所有 VM', 'sys:vm', () => false)];
   };
   /** 儲存：SAN 偏滿就加擴充櫃；RAID 5 改成 RAID 6 */
@@ -559,7 +644,7 @@
     /* 已經買了磁帶櫃：上架、接上核心、啟用異地保管；沒有就用雲端備份（要開 SERVERS → INTERNET：WEB） */
     if (own((d) => d.model === 'TL-48')) {
       return [install('storage', () => inRack((d) => d.model === 'TL-48'), '磁帶櫃'),
-        link('在「拓撲」把磁帶櫃接到核心交換器', () => devs().find((d) => d.rack && d.model === 'TL-48' && !serverLinked(d)), () => first(isCore), () => G.Stor.hasTape()),
+        link('在「拓撲」把磁帶櫃接到核心交換器', () => devs().find((d) => d.rack && d.model === 'TL-48' && !serverLinked(d)), () => mainCore(), () => G.Stor.hasTape()),
         svc('vault', 'sys:bkp'), wait];
     }
     return [svc('cloudbk', 'sys:bkp'), rule('SERVERS', 'INTERNET', 'WEB'), wait];
@@ -735,7 +820,7 @@
     }
     return [];
   };
-  H['c9-verify'] = () => [look('到「監控」確認每層樓都上線、沒有中斷的服務，觀察 30 分鐘（可以開 5× 讓時間走）', 'noc', () => false)];
+  H['c9-verify'] = () => [...cutStray(), ...diagnose(), look('到「監控」確認每層樓都上線、沒有中斷的服務，觀察 30 分鐘（可以開 5× 讓時間走）', 'noc', () => false)];
   H['c9-remove'] = () => {
     const c = S().cut;
     if (!c) return [];
@@ -757,6 +842,21 @@
   const hasOtCore = () => devs().some((d) => d.rack && isOtCore(d));
   const zoneOf = (id) => { const z = G.Net.zones().get(id); return z ? z.zone : null; };
   const inOt = (r) => Q.roleServers(r).filter((d) => (d.rack || d.host) && G.Net.devUp(d) && zoneOf(d.id) === 'OT').length;
+  /** 伺服器接錯區（例如 OT 伺服器、跳板機接到了總部核心）：先拆掉那條線，再照下一步改接到對的地方 */
+  const unlinkFrom = (r, bad, why) => {
+    for (const d of Q.roleServers(r)) {
+      if (!d.rack) continue;
+      const l = Q.linksOf(d.id).find((x) => { const o = S().devices[Q.other(x, d.id)]; return o && bad(o); });
+      if (!l) continue;
+      const id = l.id;
+      return [{ text: `${d.name}（${CAT.roles[r].name}）接在 ${Q.nodeName(Q.other(l, d.id))} 上：${why}。到「拓撲」點這條線按「拆除」，再改接`, short: '拆除這條線',
+        go: () => { G.Views.topo.sel = { type: 'link', id }; G.UI.go('topo'); },
+        path: () => (document.querySelector('[data-hint="confirm-ok"]') ? [{ k: 'confirm-ok', t: '按「拆除」' }] : ['nav:topo', 'link-del:' + id]),
+        done: () => !G.S.links[id] }];
+    }
+    return [];
+  };
+  const otUnlink = (r) => unlinkFrom(r, (o) => !isOtCore(o), 'OT 伺服器要放在 OT 區，只接 OT 核心');
   const FAB = () => S().fab;
   const fabUp = () => Q.linksOf('F:FAB').filter((l) => isOtCore(S().devices[Q.other(l, 'F:FAB')])).length;
   /** 連到防火牆、而且介面要選對（對話框開著時先標介面的按鈕） */
@@ -800,7 +900,7 @@
       if (!hasOtCore()) return H['c10-otcore']();
       /* 接到 OT 核心的（開機中的也算） */
       const onOt = () => Q.roleServers(r).filter((d) => d.rack && linkedTo(d, isOtCore)).length >= n;
-      return serverRole(r, model, why, n, isOtCore).concat([
+      return serverRole(r, model, why, n, isOtCore).concat(otUnlink(r), [
         look(`${CAT.roles[r].name}伺服器要接在 OT 核心上（OT 區）：接到總部核心的，到「拓撲」刪掉那條線、改接 OT 核心`, 'topo', () => inOt(r) >= n || onOt()),
         skip(`等 ${CAT.roles[r].name}伺服器開機（可以按 ⏭ 快轉）`, () => inOt(r) >= n)]);
     }
@@ -831,6 +931,7 @@
     const dmzSw = (o) => catIs('switch')(o) && !Q.isL3(o) && Q.linksOf(o.id).some((l) => l.zone === 'dmz');
     const out = [];
     if (!G.Sec.serverZones('jump').some((x) => x.zone === 'DMZ')) out.push(...dmzFix(), ...serverRole('jump', 'SV-1U', '原廠遠端維護的唯一入口', 1, dmzSw),
+      ...unlinkFrom('jump', (o) => !dmzSw(o), '跳板機要放在 DMZ 區，接 DMZ 交換器'),
       look('跳板機要接在 DMZ 交換器上（DMZ 區），不能在內網或 OT 裡', 'topo', () => G.Sec.serverZones('jump').some((x) => x.zone === 'DMZ')));
     return out.concat([rule('DMZ', 'OT', 'RDP'), svc('mfa'),
       look('刪掉網際網路直接連進 OT 的規則（INTERNET → OT）：原廠只能經過跳板機', 'fw:rules', () => !G.Sec.allowedSvcs('INTERNET', 'OT').length)]);
@@ -1016,7 +1117,7 @@
   H['c11-fmcs'] = () => {
     if (!hasOtCore()) return H['c10-otcore']();
     const need = () => Q.floorPortNeed('FAB').total;
-    return serverRole('fmcs', 'SV-1U', 'FMCS 廠務監控', 1, isOtCore).concat([
+    return serverRole('fmcs', 'SV-1U', 'FMCS 廠務監控', 1, isOtCore).concat(otUnlink('fmcs'), [
       look('FMCS 伺服器要接在 OT 核心上（OT 區）', 'topo', () => inOt('fmcs') >= 1 || Q.roleServers('fmcs').some((d) => d.rack && linkedTo(d, isOtCore))),
       skip('等 FMCS 伺服器開機（可以按 ⏭ 快轉）', () => inOt('fmcs') >= 1),
       { text: `FAB IDF 的交換器埠不夠（機台 + 廠務 PLC + AP 要 ${need()} 埠）：到「樓層 → FAB」按「建議數量」再「套用」`, short: '按「建議數量」再「套用」', go: 'floor:FAB', path: ['nav:floor', 'floor:FAB', 'idf-suggest@FAB', 'idf-apply@FAB'], done: () => Q.floorPorts('FAB') >= need() },

@@ -93,11 +93,12 @@
         const oldPid = l.a === old.id ? m.ap : m.bp, farPid = l.a === old.id ? m.bp : m.ap;
         const cord = CAT.cords[m.cord] || {};
         const role = G.Phys.roleFor(far);
-        const cls = oldPid[0] === 'q' ? 'qsfp' : 'sfp';
-        const newPid = take(role, cls) || take(role, cls === 'qsfp' ? 'sfp' : 'qsfp');
-        if (!newPid) continue;
         const fm = G.Phys.mod(far, farPid);
         const mod = cord.media === 'dac' ? null : farPid[0] === 'r' ? '1G-T' : fm || G.Phys.mod(old.id, oldPid);
+        /* 新埠要插得下這個模組（SFP 模組插不進 QSFP 埠）：這個用途的埠用完了，就借別的用途空著的同規格埠 */
+        const cls = mod && CAT.xcvr[mod] ? CAT.xcvr[mod].form : oldPid[0] === 'q' ? 'qsfp' : 'sfp';
+        const newPid = take(role, cls) || ['fw', 'srv', 'core', 'floor'].reduce((p, r) => p || take(r, cls), null);
+        if (!newPid) continue;
         neu.plan[newPid] = role;
         /* 六成的線沒有標籤（施工時沒貼、或早就掉了） */
         if ((i * 7 + 3) % 5 < 3) m.lab = false;
@@ -143,7 +144,28 @@
     return { st: 'other', text: `接到 ${G.Phys.label(other, otherPid)} 了（不在 MOP 上）`, l: o.l, m: o.m };
   };
   /** 還需要搬的列（對端設備被賣掉、樓層接入交換器拆掉的就不算了） */
-  Cut.rows = () => { const c = G.S.cut; return c ? c.rows.filter((r) => G.Phys.exists(r.far, r.farPid)) : []; };
+  /** 舊版產生的 MOP 可能把 SFP 模組排到 QSFP 埠（根本插不進去）：還沒插好的，換到空著的同規格埠 */
+  const fixRows = (c) => {
+    const neu = G.S.devices[c.neu];
+    if (!neu) return;
+    const clsOf = (pid) => (pid[0] === 'q' ? 'qsfp' : 'sfp');
+    for (const r of c.rows) {
+      const f = r.mod && CAT.xcvr[r.mod] ? CAT.xcvr[r.mod].form : null;
+      if (!f || clsOf(r.newPid) === f || G.Phys.mod(c.neu, r.newPid) === r.mod) continue;
+      const plan = neu.plan || (neu.plan = {});
+      const pid = G.Phys.ports(c.neu).find((p) => /^[sq]/.test(p) && clsOf(p) === f && !plan[p] && !G.Phys.at(c.neu, p));
+      if (!pid) continue;
+      delete plan[r.newPid];
+      r.newPid = pid;
+      plan[pid] = r.role;
+    }
+  };
+  Cut.rows = () => {
+    const c = G.S.cut;
+    if (!c) return [];
+    if (!c.done) fixRows(c);
+    return c.rows.filter((r) => G.Phys.exists(r.far, r.farPid));
+  };
   Cut.progress = () => {
     const rows = Cut.rows();
     return { done: rows.filter((r) => Cut.rowState(r).st === 'done').length, total: rows.length };

@@ -54,6 +54,11 @@
   };
 
   const C2F = H.range(3, 8), C4F = H.range(9, 21);
+  /** 虛擬化叢集：主機與 SAN 不但要上架通電，還要接上網路（沒接線的主機上跑的 VM 誰都連不到） */
+  const vmWired = () => {
+    const wired = (d) => Q.linksOf(d.id).length > 0;
+    return { hosts: G.VM.hosts().filter((d) => G.VM.hostUp(d) && wired(d)).length, san: G.VM.san().some((d) => G.Net.devUp(d) && !d.lost && wired(d)) };
+  };
 
   const chapters = [
     {
@@ -279,7 +284,8 @@
           check: (s) => {
             const last = Math.max(...s.sched.filter((x) => x.chapter === 4).map((x) => x.at), 0);
             return last > 0 && s.time > last + 120 && !G.Ev.active().some((i) => G.INC[i.type].cat === 'sec');
-          } },
+          },
+          progress: () => { const s = G.S, w = s.sched.filter((x) => x.chapter === 4); return w.length ? `${w.filter((x) => x.at <= s.time).length}/${w.length} 波` : ''; } },
         { id: 'c5-grade', text: '資安健檢評分 A', hint: '到「防火牆 → 資安健檢」逐項處理。', goto: 'fw:audit', kb: 'k-rules',
           check: () => G.Sec.audit().grade === 'A' },
         { id: 'c5-rating', text: '攻擊行動結束後，IT 部門評價 ≥ 70', hint: '穩定的服務與正確的事件處理都會提升評價。', goto: 'noc', kb: 'k-ir',
@@ -388,8 +394,9 @@
       ],
       kb: ['k-vm', 'k-san', 'k-backup', 'k-uem', 'k-patch', 'k-vuln', 'k-access'],
       objectives: [
-        { id: 'c8-cluster', text: '建置虛擬化叢集：至少 3 台虛擬化主機 + SAN 共用儲存，開啟 HA', hint: '「採購 → 系統」買 HV-2U 與 SAN-5K，上架並接上核心交換器（25G）。「系統 → 虛擬化」確認 HA 已開啟。', goto: 'sys:vm', kb: 'k-vm',
-          check: () => { const c = G.VM.cluster(); return c.hosts >= 3 && c.up >= 3 && c.shared && c.ha; }, progress: () => `${G.VM.cluster().up}/3 台主機${G.VM.cluster().shared ? ' · SAN ✓' : ''}` },
+        { id: 'c8-cluster', text: '建置虛擬化叢集：至少 3 台虛擬化主機 + SAN 共用儲存（都接上網路），開啟 HA', hint: '「採購 → 系統」買 HV-2U 與 SAN-5K，上架並接上核心交換器（25G）。「系統 → 虛擬化」確認 HA 已開啟。', goto: 'sys:vm', kb: 'k-vm',
+          check: () => { const c = G.VM.cluster(); return c.hosts >= 3 && c.up >= 3 && c.shared && c.ha && vmWired().hosts >= 3 && vmWired().san; },
+          progress: () => { const w = vmWired(); return `${w.hosts}/3 台主機接上網路${w.san ? ' · SAN ✓' : ''}`; } },
         { id: 'c8-vms', text: '至少 6 個服務跑在 VM 上（新建 VM 或 P2V 實體轉虛擬）', hint: '在實體伺服器的詳情按「轉成 VM（P2V）」，完成後舊主機就能出售，省下機櫃、電費與維護費。', goto: 'sys:vm', kb: 'k-vm',
           check: () => G.VM.vms().filter((v) => v.role && G.Net.devUp(v)).length >= 6, progress: () => `${G.VM.vms().filter((v) => v.role && G.Net.devUp(v)).length}/6` },
         { id: 'c8-n1', text: 'HA 可以承受任一台主機故障（N+1），所有 VM 的硬碟都在 SAN', hint: '壞掉一台主機後，剩下的主機記憶體要放得下所有 VM。放在主機本機硬碟的 VM 不能 HA。', goto: 'sys:vm', kb: 'k-vm',
