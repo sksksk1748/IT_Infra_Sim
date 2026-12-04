@@ -382,7 +382,7 @@
     switch (tk.kind) {
       case 'pbxdown': return H['c7-pbx']().concat(S().fw.segmentation ? [rule('LAN', 'SERVERS', 'SIP')] : []);
       case 'trunk': return H['c7-pbx']().concat(H['c7-sbc']());
-      case 'voip': return G.R.voice && G.R.voice.active && !S().voice.qos ? [H['c7-voice']()[0]] : null;
+      case 'voip': { const vr = voiceRules(); if (vr.length) return vr; return G.R.voice && G.R.voice.active && !S().voice.qos ? [H['c7-voice']()[0]] : null; }
       case 'filefull': { const st = raidSteps(); return st.length ? st : null; }
       case 'nofile': case 'nodb': case 'noad': {
         /* 服務跑在 VM 上、而 VM 停擺：多半是 SAN 滿了或主機沒接網路 */
@@ -559,13 +559,28 @@
   H['c7-lunch'] = () => [{ text: '午餐尖峰 AP 不夠：到 22F / 23F 按「自動規劃 AP」（照人數規劃），或改用 Wi-Fi 6E', short: '按「自動規劃 AP」', go: 'floor:22F', path: ['nav:floor', 'floor:22F', 'autoplan@22F', 'autoplan-ok'], done: () => false }];
   H['c7-pbx'] = () => [buy('PX-500', () => own((d) => d.model === 'PX-500' || d.role === 'pbx')), install('server', () => inRack((d) => d.model === 'PX-500' || d.role === 'pbx'), '電話交換機'),
     link('在「拓撲」把電話交換機接到核心交換器', () => devs().find((d) => d.rack && (d.model === 'PX-500') && !serverLinked(d)), () => mainCore(), () => roleUp('pbx')),
-    { text: '到「系統 → 語音」申請 SIP 中繼（外線），客服中心建議 240 路', short: '申請外線', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'trunk:240'], done: () => S().voice.trunk > 0 || S().voice.next > 0 }];
+    { text: '到「系統 → 語音」申請 SIP 中繼（外線），客服中心建議 240 路', short: '申請外線', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'trunk:240'], done: () => S().voice.trunk > 0 || S().voice.next > 0 }]
+    .concat(S().fw.segmentation ? [rule('LAN', 'SERVERS', 'SIP')] : []);
+  /** 被防火牆擋下的語音流量 → 對應的允許規則（不開 INTERNET → SERVERS：外線要經過 DMZ 的 SBC） */
+  const voiceRules = () => {
+    const sim = G.R.sim, seen = new Set(), out = [];
+    if (!sim || !sim.flows) return out;
+    for (const f of sim.flows) {
+      if (f.kind !== 'voice' || f.blocked !== 'fw' || !f.zs || !f.zd || (f.zs === 'INTERNET' && f.zd === 'SERVERS')) continue;
+      const k = f.zs + '>' + f.zd;
+      if (!seen.has(k)) { seen.add(k); out.push(rule(f.zs, f.zd, 'SIP')); }
+    }
+    return out;
+  };
   H['c7-sbc'] = () => [buy('SBC-2', () => own((d) => d.model === 'SBC-2')), install('server', () => inRack((d) => d.model === 'SBC-2'), 'SBC'),
     link('在「拓撲」把 SBC 接到防火牆的 DMZ 介面', () => first((d) => d.model === 'SBC-2'), () => first(catIs('firewall')), () => G.Sec.serverZones('sbc').some((x) => x.zone === 'DMZ')),
     rule('INTERNET', 'DMZ', 'SIP'), rule('DMZ', 'SERVERS', 'SIP')];
   H['c7-voice'] = () => {
     const qos = { text: '到「系統 → 語音」啟用語音 QoS', short: '啟用語音 QoS', go: 'sys:voice', path: ['nav:sys', 'tab:sys:voice', 'qos'], done: () => S().voice.qos };
     const v = G.R.voice, vs = S().voice;
+    /* 分機連不到電話交換機（例如開了內部分段卻沒放行 SIP）：先把規則補上，否則一通電話都打不出去 */
+    const vr = voiceRules();
+    if (vr.length) return vr;
     if (!vs.qos) return [qos];
     /* 外線不夠：照 Erlang B 加大 SIP 中繼（已經在改就等它生效） */
     if (v && v.active && v.blocking >= 0.02) {
@@ -645,7 +660,21 @@
     return out;
   };
   H['c8-raid'] = () => [...raidSteps(), look('到「系統 → 儲存」把 RAID 5 改成 RAID 6 或 RAID 10；空間不夠就加擴充櫃', 'sys:stor', () => false)];
+  /** 備份一直失敗（憑證過期、帳密錯誤…）：還沒人發現就用還原演練找出來；發現了就到事件頁修正 */
+  const bkpFault = () => {
+    const b = S().bkp;
+    if (!b.fault) return [];
+    const inc = S().incidents.find((i) => i.type === 'backup-fail' && i.status === 'active');
+    if (inc && inc.detected) {
+      return [{ text: `備份一直失敗（${G.Stor.FAULTS[b.fault]}）：到「事件」打開「${inc.title}」，選「修正備份設定」`, short: '修正備份設定', go: 'inc:' + inc.id,
+        path: ['nav:inc', { k: 'inc-sel:' + inc.id, t: '點這個事件' }, 'inc-act:' + inc.id + ':fix'], done: () => !S().bkp.fault }];
+    }
+    return [{ text: '最近幾次備份都失敗了，原因還沒找出來：到「系統 → 備份」進行還原演練，演練會把問題揪出來', short: '進行還原演練', go: 'sys:bkp',
+      path: ['nav:sys', 'tab:sys:bkp', 'bkp-drill'], done: () => !S().bkp.fault || S().bkp.drillUntil > S().time || S().incidents.some((i) => i.type === 'backup-fail' && i.status === 'active' && i.detected) }];
+  };
   H['c8-321'] = () => {
+    const bf = bkpFault();
+    if (bf.length) return bf;
     const wait = skip('等下一次備份把資料寫到第二種媒體、送到異地（可以按 ⏭ 快轉）', () => G.Stor.rule321().ok);
     /* 已經買了磁帶櫃：上架、接上核心、啟用異地保管；沒有就用雲端備份（要開 SERVERS → INTERNET：WEB） */
     if (own((d) => d.model === 'TL-48')) {
@@ -655,7 +684,7 @@
     }
     return [svc('cloudbk', 'sys:bkp'), rule('SERVERS', 'INTERNET', 'WEB'), wait];
   };
-  H['c8-drill'] = () => [{ text: '到「系統 → 備份」按「進行還原演練」（約 2 小時）', short: '進行還原演練', go: 'sys:bkp', path: ['nav:sys', 'tab:sys:bkp', 'bkp-drill'], done: () => S().bkp.drillUntil > S().time }];
+  H['c8-drill'] = () => [...bkpFault().filter((x) => x.short === '修正備份設定'), { text: '到「系統 → 備份」按「進行還原演練」（約 2 小時）', short: '進行還原演練', go: 'sys:bkp', path: ['nav:sys', 'tab:sys:bkp', 'bkp-drill'], done: () => S().bkp.drillUntil > S().time }];
   H['c8-uem'] = () => [svc('uem', 'sys:ep'),
     { text: '勾選「分批派送」', short: '勾選分批派送', go: 'sys:ep', path: ['nav:sys', 'tab:sys:ep', 'ep-rings'], done: () => S().ep.rings },
     { text: '勾選「BitLocker」', short: '勾選 BitLocker', go: 'sys:ep', path: ['nav:sys', 'tab:sys:ep', 'ep-bitlocker'], done: () => S().ep.bitlocker }];

@@ -113,6 +113,8 @@
     const q = (fl) => { if (!fl || fl.blocked) return { ok: false, mos: 1 }; const lost = fl.fwd + fl.rev > 0 ? 1 - (fl.dFwd + fl.dRev) / (fl.fwd + fl.rev) : 0; const d = (fl.rtt || 0) / 2 + 22 + (fl.q || 0) * 1.2; return { ok: true, mos: Voice.mos(d, U.clamp(lost, 0, 1)), d, lost }; };
     const trunk = ctx.trunk ? q(ctx.trunk) : null, leg = ctx.leg ? q(ctx.leg) : null;
     R.trunkOk = !!trunk && trunk.ok && (!ctx.leg || leg.ok);
+    /* 外線那一段（電信業者 → ISP → SBC）自己的品質：報修時用來分辨問題出在樓層還是外線 */
+    R.trunkMos = trunk && trunk.ok ? trunk.mos : null;
     /* 外線阻塞：沒有中繼 / 中繼被防火牆擋 → 外線全部打不通；否則依 Erlang B */
     R.blocking = ctx.ext <= 0.1 ? 0 : !R.pbxUp || !R.trunkOk ? 1 : Voice.erlangB(R.channels, ctx.ext);
     R.exposed = !ctx.sbc && G.Sec.hasFirewall() && G.Sec.allows('INTERNET', 'SERVERS', 'SIP');
@@ -123,6 +125,8 @@
       let mos = r.mos;
       if (r.ok && trunk && trunk.ok) mos = Math.min(mos, (mos + trunk.mos) / 2 + 0.2);
       st.mos = R.pbxUp ? mos : null;
+      st.legMos = r.ok ? r.mos : null;
+      st.voiceBlocked = fl.blocked ? { why: fl.blocked, zs: fl.zs, zd: fl.zd } : null;
       st.voiceLoss = r.lost || 0;
       const cc = !!ft.voip;
       /* 客服中心：電話就是工作本身 */
@@ -133,7 +137,7 @@
         if (cc) vq *= 1 - Math.min(0.6, R.blocking * 1.6);
       }
       st.voiceQ = vq;
-      R.floors[fid] = { calls: fl.calls, mos: st.mos, loss: st.voiceLoss };
+      R.floors[fid] = { calls: fl.calls, mos: st.mos, leg: st.legMos, loss: st.voiceLoss, rtt: fl.rtt || 0, q: fl.q || 0 };
       if (R.pbxUp && r.ok) { wSum += fl.calls; mSum += fl.calls * mos; if (worst === null || mos < worst.mos) worst = { fid, mos }; }
     }
     /* 分支據點的分機：經 WAN 連回總部 PBX（網際網路隧道要再算上當地網路的掉包） */

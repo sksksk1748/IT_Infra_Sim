@@ -232,10 +232,29 @@
         if (rs.some((r) => r.clog)) flag('wcclog', tail);
       }
       const vr = G.R.voice;
+      /* 語音品質差：說出是哪一段、瓶頸在哪（有 NMS 才看得到） */
+      const voipWhy = () => {
+        const b = nms ? Ops.bottleneck(f.id) : null;
+        return b ? { t: `瓶頸：${b.text}。`, go: b.goto } : { t: nms ? '網管系統沒有發現明顯瓶頸，可能是多處輕微壅塞。' : '沒有網管監控（NMS），看不到瓶頸在哪裡。', go: nms ? 'noc' : null };
+      };
       if (vr && vr.active && ft.voip) {
         if (!vr.pbxUp) flag('pbxdown');
-        else if (st.mos !== undefined && st.mos !== null && st.mos < 3.6) flag('voip', `通話品質 MOS ${st.mos.toFixed(1)}（4 以上才算清楚）：語音對延遲、抖動與掉包非常敏感。${G.S.voice.qos ? '檢查這層樓的上行與核心是否壅塞。' : '到「系統 → 語音」啟用 QoS，讓語音封包優先通過。'}`, 'sys:voice');
-      } else if (ft.voip && (st.lat > 40 || st.loss > 0.02)) flag('voip');
+        else if (st.voiceBlocked) {
+          const b = st.voiceBlocked;
+          flag('voip', b.why === 'fw'
+            ? `分機連不到電話交換機：防火牆擋下了 ${b.zs} → ${b.zd}：SIP（開了內部分段之後要放行）。到「防火牆」新增允許規則。`
+            : '分機連不到電話交換機：找不到通往它的網路路徑。確認電話交換機有接上核心交換器。', b.why === 'fw' ? 'fw' : 'topo');
+        } else if (st.mos !== undefined && st.mos !== null && st.mos < 3.6) {
+          const head = `通話品質 MOS ${st.mos.toFixed(1)}（4 以上才算清楚）：`;
+          if (!G.S.voice.qos) flag('voip', head + '語音對延遲、抖動與掉包非常敏感。到「系統 → 語音」啟用 QoS，讓語音封包優先通過。', 'sys:voice');
+          else if (vr.trunkMos !== null && vr.trunkMos !== undefined && (st.legMos === null || st.legMos === undefined || vr.trunkMos < st.legMos - 0.3)) {
+            flag('voip', head + `問題在外線那一段（電信業者 → ISP → SBC，MOS ${vr.trunkMos.toFixed(1)}）：ISP 頻寬滿載、線路中斷或 DDoS 時，客服外線最先受影響。檢查 ISP 頻寬、加開或升級線路。`, 'shop:isp');
+          } else { const w = voipWhy(); flag('voip', head + `問題在這層樓到電話交換機之間。${w.t}`, w.go || 'sys:voice'); }
+        }
+      } else if (ft.voip && (st.lat > 40 || st.loss > 0.02)) {
+        const w = voipWhy();
+        flag('voip', `延遲 ${Math.round(st.lat)} ms、掉包 ${U.pct(st.loss)}：語音對延遲與掉包非常敏感。${w.t}`, w.go);
+      }
       if (st.thr < 0.75 && !st.blocked && st.adOk) {
         const b = nms ? Ops.bottleneck(f.id) : null;
         const hint = nms ? (b ? `瓶頸：${b.text}` : '網管系統沒有發現明顯瓶頸，可能是多處輕微壅塞。') : '原因不明 —— 沒有網管監控 (NMS)，你看不到瓶頸在哪裡。部署 NMS 伺服器後，監控中心會標出滿載的鏈路。';

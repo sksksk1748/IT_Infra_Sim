@@ -40,7 +40,7 @@
     if (!sorted.length) list.appendChild(h('div', { class: 'card empty' }, '目前沒有事件。', G.Q.chapterNum() < 2 ? h('div', { class: 'small', style: { marginTop: '6px' } }, '（第一章不會發生隨機事件，專心建設吧！）') : null));
     for (const inc of sorted.slice(0, 30)) {
       const def = G.INC[inc.type];
-      list.appendChild(h('div', { class: `inc-card sev-${inc.sev}${V.sel === inc.id ? ' sel' : ''}`, onclick: () => { V.sel = inc.id; UI.refresh(); } },
+      list.appendChild(h('div', { class: `inc-card sev-${inc.sev}${V.sel === inc.id ? ' sel' : ''}`, 'data-hint': 'inc-sel:' + inc.id, onclick: () => { V.sel = inc.id; UI.refresh(); } },
         h('div', { class: 'row between' }, h('b', {}, inc.title), statusChip(inc)),
         h('div', { class: 'row wrap small muted', style: { marginTop: '4px' } },
           h('span', { class: 'chip ' + (def.cat === 'sec' ? 'bad' : 'info') }, def.cat === 'sec' ? '資安' : '維運'),
@@ -88,7 +88,7 @@
         const time = G.Ev.time(a, inc);
         const avail = !a.avail || a.avail(s, inc);
         const meta = st ? (st.done ? '✓ 已完成' : `執行中，約 ${U.dur(st.doneAt - s.time)} 後完成`) : `${cost ? U.money(cost) : '免費'} · ${time ? U.dur(time) : '立即'}${avail ? '' : ' · ' + (a.unavail || '目前無法執行')}`;
-        acts.appendChild(h('button', { class: 'btn act-btn' + (st ? ' on' : ''), disabled: !!st || !avail || null, onclick: () => UI.res(G.Ev.act(inc.id, a.id)) },
+        acts.appendChild(h('button', { class: 'btn act-btn' + (st ? ' on' : ''), 'data-hint': `inc-act:${inc.id}:${a.id}`, disabled: !!st || !avail || null, onclick: () => UI.res(G.Ev.act(inc.id, a.id)) },
           h('span', {}, a.label), h('span', { class: 'meta' }, meta)));
       }
       box.appendChild(h('div', { class: 'card' }, h('div', { class: 'row between', style: { marginBottom: '8px' } }, h('span', { class: 'label' }, '應變行動'), h('span', { class: 'small dim' }, '選擇你認為正確的處置；事後會檢討每個決定')), acts));
