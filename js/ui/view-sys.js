@@ -84,7 +84,7 @@
         const dmz = (G.Net.zones().get(d.id) || {}).zone === 'DMZ';
         return h('div', { class: 'row between small' }, h('span', {}, h('b', {}, d.name), h('span', { class: 'muted' }, `　${CAT.roles[d.role].short} · ${m.u}U · ${m.watts} W`),
           dmz ? h('div', { class: 'tiny warn-t' }, '在 DMZ：VM 會跟著主機的網段（內部伺服器區），對外服務建議留在 DMZ 或用 DMZ 專用的主機') : null),
-          h('button', { class: 'btn xs', 'data-hint': 'p2v', disabled: busy || !c.up || null, onclick: () => UI.res(G.VM.p2v(d.id)) }, busy ? '轉換中…' : '轉成 VM')); }) : h('div', { class: 'small dim' }, '沒有可以轉換的實體伺服器。'));
+          h('button', { class: 'btn xs', 'data-hint': dmz ? 'p2v-dmz' : 'p2v', disabled: busy || !c.up || null, onclick: () => UI.res(G.VM.p2v(d.id)) }, busy ? '轉換中…' : '轉成 VM')); }) : h('div', { class: 'small dim' }, '沒有可以轉換的實體伺服器。'));
     const right = h('div', { class: 'col', style: { gap: '10px' } }, create, p2v);
     const left = h('div', { class: 'col', style: { gap: '10px' } });
     if (V.selVm && G.S.devices[V.selVm]) left.appendChild(UI.vmCard(V.selVm));

@@ -408,7 +408,7 @@
         const priv = G.SITES[id].intl ? 'iplc' : 'mpls';
         if (tk.kind === 'siteslow' && !S().wan.sites[id].links.some((l) => l.type === 'mpls' || l.type === 'iplc')) {
           steps.push(wanLine(id, priv, () => hasLine(id, priv)));
-          if (priv === 'mpls') steps.push({ text: '到「據點 → 總部的 WAN 出口」申請 MPLS 匯接（總部也要接上 MPLS）', short: '申請總部 MPLS 匯接', go: 'wan:hq', path: ['nav:wan', 'wan-site:hq', 'hqmpls:1000'], done: () => !!S().wan.hq.mpls });
+          if (priv === 'mpls') steps.push({ text: '到「據點 → 總部的 WAN 出口」申請 MPLS 匯接（總部也要接上 MPLS）', short: '申請總部 MPLS 匯接', go: 'wan:hq', path: ['nav:wan', 'wan-site:hq', 'hqmpls:1000'], done: () => !!(S().wan.hq.mpls || S().wan.hq.next) });
         }
         /* 只有專線、上網也擠在專線上：加一條當地寬頻，開 SD-WAN 讓上網就近出去、專線留給 ERP */
         if (tk.kind === 'siteslow' && !S().wan.sites[id].links.some((l) => l.type === 'inet')) {
@@ -522,9 +522,15 @@
   H['c5-defense'] = () => ['ips', 'edr', 'mfa', 'mailsec'].filter((id) => !Q.hasService(id)).slice(0, Math.max(0, 4 - ['ips', 'edr', 'mfa', 'mailsec', 'url', 'nac'].filter((x) => Q.hasService(x)).length)).map((id) => svc(id));
   H['c5-seg'] = () => [rule('LAN', 'SERVERS', 'LDAP'), rule('LAN', 'SERVERS', 'DNS'), rule('LAN', 'SERVERS', 'SMB'), rule('LAN', 'SERVERS', 'SQL'),
     { text: '規則都補好了，到「防火牆 → 網段規劃」啟用「內部分段」', short: '啟用內部分段', go: 'fw:net', path: ['nav:fw', 'tab:fw:net', 'seg'], done: () => S().fw.segmentation }];
-  H['c5-survive'] = () => (G.Ev.visible().some((i) => i.status === 'active' && G.INC[i.type].cat === 'sec')
-    ? [look('到「事件」處理正在發生的攻擊：先遏制、再根除、最後復原', 'inc', () => false)]
-    : [skip('攻擊行動還沒結束：等下一波攻擊（可以按 ⏭ 快轉），發生時到「事件」先遏制、再根除、最後復原', () => false)]);
+  H['c5-survive'] = () => {
+    const act = G.Ev.visible().filter((i) => i.status === 'active' && G.INC[i.type].cat === 'sec');
+    if (!act.length) return [skip('攻擊行動還沒結束：等下一波攻擊（可以按 ⏭ 快轉），發生時到「事件」先遏制、再根除、最後復原', () => false)];
+    const busy = act.some((i) => Object.values(i.acts).some((x) => !x.done));
+    const todo = act.some((i) => (G.INC[i.type].actions || []).some((a) => a.verdict === 'good' && !i.acts[a.id] && (!a.avail || a.avail(S(), i))));
+    return todo && !busy
+      ? [look('到「事件」處理正在發生的攻擊：先遏制、再根除、最後復原', 'inc', () => false)]
+      : [skip('處置正在進行中（還原、重灌這類動作要好幾個小時）：等它完成再看下一步（可以按 ⏭ 快轉）', () => false)];
+  };
   H['c5-grade'] = () => [...auditSteps(), look('到「防火牆 → 資安健檢」逐項處理', 'fw:audit', () => false)];
   H['c5-rating'] = () => (!S().obj['c5-survive']
     ? [skip('評價要等攻擊行動結束後才算：先撐過三天的攻擊（可以按 ⏭ 快轉），期間把服務維持穩定', () => false)]
@@ -579,7 +585,7 @@
     path: () => ['nav:wan', 'wan-site:' + id, 'wan-type:' + type + '@' + id, (G.Views.wan && document.querySelector(`[data-hint="wan-type:${type}@${id}"].on`)) ? 'wan-order@' + id : null], done });
   const hasLine = (id, type) => (S().wan.sites[id].links || []).some((l) => l.type === type);
   H['c7-tc'] = () => [wanLine('tc', 'mpls', () => hasLine('tc', 'mpls')),
-    { text: '到「據點 → 總部的 WAN 出口」申請 MPLS 匯接（總部也要接上 MPLS）', short: '申請總部 MPLS 匯接', go: 'wan:hq', path: ['nav:wan', 'wan-site:hq', 'hqmpls:1000'], done: () => !!S().wan.hq.mpls },
+    { text: '到「據點 → 總部的 WAN 出口」申請 MPLS 匯接（總部也要接上 MPLS）', short: '申請總部 MPLS 匯接', go: 'wan:hq', path: ['nav:wan', 'wan-site:hq', 'hqmpls:1000'], done: () => !!(S().wan.hq.mpls || S().wan.hq.next) },
     rule('WAN', 'SERVERS', 'SQL'), rule('WAN', 'SERVERS', 'SMB'), rule('WAN', 'SERVERS', 'LDAP'), rule('WAN', 'SERVERS', 'DNS'),
     skip('等專線開通（專線要一兩天：可以按 ⏭ 快轉）', () => (S().wan.sites.tc.links || []).some((l) => l.type === 'mpls' && l.status === 'active'))];
   H['c7-vn'] = () => [wanLine('vn', 'iplc', () => hasLine('vn', 'iplc')), wanLine('vn', 'inet', () => hasLine('vn', 'inet')),
@@ -662,6 +668,36 @@
     ...[['vendor', '需 IT 陪同'], ['clean', '需 IT 陪同'], ['mgr', '不能進入']].map(([g, t]) => ({ text: `到「機房 → 機房門禁」把「${G.Acc.groupName(g)}」改成「${t}」`, short: `改成「${t}」`, go: 'rack', path: ['nav:rack', 'acl:' + g],
       done: () => (G.Acc.GROUPS.find((x) => x.id === g) || { best: [] }).best.includes(G.S.access.list[g]) }))];
   /** 資安健檢：從最嚴重的發現開始，有現成做法的就一步一步帶著做 */
+  /** 官網不在 DMZ（常見原因：把 DMZ 的官網伺服器 P2V 成 VM，VM 跟著主機待在內網）：
+   *  DMZ 先放回一台官網伺服器（優先用留在 DMZ 的舊主機），再刪掉內網裡的官網 VM */
+  const inDmz = (d) => (G.Net.zones().get(d.id) || {}).zone === 'DMZ';
+  const webDmzFix = () => {
+    const dmzSw = (o) => catIs('switch')(o) && !Q.isL3(o) && Q.linksOf(o.id).some((l) => l.zone === 'dmz');
+    const okWeb = () => Q.roleServers('web').some((d) => d.rack && !d.host && inDmz(d));
+    const spare = (d) => !d.host && canRole(d, 'web') && !d.role && (inDmz(d) || !Q.linksOf(d.id).length);
+    const out = [];
+    if (!okWeb()) {
+      const loose = devs().find((d) => d.role === 'web' && d.rack && !d.host && !Q.linksOf(d.id).length);
+      const cand = devs().find((d) => d.rack && spare(d));
+      if (loose) {
+        out.push(link(`在「拓撲」把 ${loose.name} 接到 DMZ 交換器`, () => G.S.devices[loose.id], () => first(dmzSw), okWeb));
+      } else if (cand) {
+        out.push({ text: `在「機房」點選 ${cand.name}，把「角色」設成 ${CAT.roles.web.name}（官網要放在 DMZ）`, short: `角色選「${CAT.roles.web.name}」`,
+          go: () => { G.Views.rack.sel = cand.id; G.Views.rack.rack = cand.rack; G.UI.go('rack'); },
+          path: ['nav:rack', 'inv:' + cand.id, 'dev:' + cand.id, 'role:' + cand.id], done: () => !!G.S.devices[cand.id] && G.S.devices[cand.id].role === 'web' });
+      } else {
+        out.push(buy('SV-1U', () => devs().some(spare) || okWeb(), '官網要放回 DMZ：準備一台實體伺服器'),
+          install('server', () => devs().some((d) => d.rack && spare(d)) || okWeb(), '新的官網伺服器'));
+      }
+      return out;
+    }
+    for (const v of Q.roleServers('web').filter((x) => x.host && !inDmz(x))) {
+      out.push({ text: `刪除 ${v.name}：它跑在內部的虛擬化主機上，等於把官網放進內網（DMZ 已經有官網伺服器了）`, short: '刪除 VM',
+        go: () => { G.Views.sys.tab = 'vm'; G.Views.sys.selVm = v.id; G.UI.go('sys:vm'); },
+        path: () => (document.querySelector('[data-hint="confirm-ok"]') ? ['confirm-ok'] : ['nav:sys', 'tab:sys:vm', 'vm:' + v.id, 'vm-del:' + v.id]), done: () => !G.S.devices[v.id] });
+    }
+    return out;
+  };
   const auditSteps = () => {
     const A = G.Sec.audit(), rank = { crit: 0, high: 1, med: 2, low: 3, info: 4 };
     const fix = [
@@ -681,7 +717,10 @@
       [/雲端服務沒有 MFA/, () => [svc('mfa')]],
       [/持續檢查雲端設定/, () => [svc('cspm', 'wan:cloud')]],
       [/IoT 裝置和員工電腦在同一個網段/, () => [{ text: '到「防火牆 → 網段規劃」啟用「IoT 獨立網段」（VLAN 600）', short: '啟用 IoT 獨立網段', go: 'fw:net', path: ['nav:fw', 'tab:fw:net', 'iot-vlan'], done: () => S().fw.iotVlan }, rule('IOT', 'SERVERS', 'MQTT')]],
-      [/個據點只有一條線路/, () => G.SITE_IDS.filter((id) => G.Wan.open(id) && S().wan.sites[id].links.length === 1).map((id) => wanLine(id, S().wan.sites[id].links[0].type === 'inet' ? (G.SITES[id].intl ? 'iplc' : 'mpls') : 'inet', () => S().wan.sites[id].links.length > 1))],
+      [/官網不在 DMZ/, () => webDmzFix()],
+      [/個據點只有一條線路/, () => G.SITE_IDS.some((id) => G.Wan.open(id) && S().wan.sites[id].links.some((l) => l.status !== 'active'))
+        ? [skip('據點的第二條線路還在施工：等它開通（可以按 ⏭ 快轉）', () => !G.SITE_IDS.some((id) => G.Wan.open(id) && S().wan.sites[id].links.some((l) => l.status !== 'active')))]
+        : G.SITE_IDS.filter((id) => G.Wan.open(id) && S().wan.sites[id].links.length === 1).map((id) => wanLine(id, S().wan.sites[id].links[0].type === 'inet' ? (G.SITES[id].intl ? 'iplc' : 'mpls') : 'inet', () => S().wan.sites[id].links.length > 1))],
     ];
     const out = [];
     for (const f of A.findings.slice().sort((a, b) => rank[a.sev] - rank[b.sev])) {
@@ -851,7 +890,8 @@
       const id = l.id;
       return [{ text: `${d.name}（${CAT.roles[r].name}）接在 ${Q.nodeName(Q.other(l, d.id))} 上：${why}。到「拓撲」點這條線按「拆除」，再改接`, short: '拆除這條線',
         go: () => { G.Views.topo.sel = { type: 'link', id }; G.UI.go('topo'); },
-        path: () => (document.querySelector('[data-hint="confirm-ok"]') ? [{ k: 'confirm-ok', t: '按「拆除」' }] : ['nav:topo', 'link-del:' + id]),
+        path: () => (document.querySelector('[data-hint="confirm-ok"]') ? [{ k: 'confirm-ok', t: '按「拆除」' }]
+          : ['nav:topo', { k: 'node:' + d.id, t: `點「${d.name}」` }, { k: 'dev-link:' + id, t: '點這條連線' }, 'link-del:' + id]),
         done: () => !G.S.links[id] }];
     }
     return [];

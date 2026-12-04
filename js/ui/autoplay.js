@@ -183,15 +183,18 @@
       /* 同一個元素剛點過：等畫面反應，不要連點 */
       /* 點過了、這一步卻還沒完成：多半是要等時間（例如「滿意度維持 2 小時」），讓時間往前走 */
       if (st.same > 4) { G.Engine.advance(c.ahead || c.o.sustain || c.o.cond ? 20 : 5); G.UI.refresh(); }
-      if (glow === st.lastEl && performance.now() - st.lastAt < sp()[3]) return;
-      /* 同一步裡同一個「動作」按鈕（採購、申請、套用…）最多按 8 次：這一步一直沒完成，就不要一直花錢重複做 */
+      /* 畫面重畫後同一個按鈕會換成新的元素（勾選框尤其要小心：多點一次就取消了），所以也比對提示代號 */
       const hk = glow.getAttribute('data-hint') || '';
+      if ((glow === st.lastEl || (hk && hk === st.lastHk)) && performance.now() - st.lastAt < sp()[3]) return;
+      /* 這一步其實已經完成、只是光圈還沒移走：等提示更新 */
+      if (typeof c.step.done === 'function') { let d = false; try { d = c.step.done(); } catch (e) { d = false; } if (d) return; }
+      /* 同一步裡同一個「動作」按鈕（採購、申請、套用…）最多按 8 次：這一步一直沒完成，就不要一直花錢重複做 */
       if (!/^(nav|tab|floor|mode|wan-site|isp-prov|pn-cir|pn-inc):/.test(hk)) {
         const ck = (c.urgent ? key : st.base) + "|" + hk;
         st.clicks[ck] = (st.clicks[ck] || 0) + 1;
         if (st.clicks[ck] > 8) return;
       }
-      st.lastEl = glow; st.lastAt = performance.now();
+      st.lastEl = glow; st.lastHk = hk; st.lastAt = performance.now();
       if (glow.tagName === 'SELECT') pickOpt(glow, c);
       else if (glow instanceof SVGElement) glow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       else glow.click();

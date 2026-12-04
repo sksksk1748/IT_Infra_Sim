@@ -72,6 +72,7 @@
     const s = G.S, hq = s.wan.hq, P = CAT.wan.hqMpls;
     if (!Q.unlocked(CAT.wan)) return err(`第 ${CAT.wan.unlock} 章解鎖`);
     if (!P.bws.includes(bw)) return err('方案錯誤');
+    if (hq.next === bw) return err(`已經申請了，約 ${U.dur(Math.max(0, hq.at - s.time))} 後開通`);
     if (!G.Act.spend(P.setup, `總部 MPLS 匯接 ${U.speed(bw)} 開通費`)) return need(P.setup);
     hq.next = bw; hq.at = s.time + (hq.mpls ? 60 : P.lead);
     changed();

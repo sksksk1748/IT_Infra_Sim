@@ -282,7 +282,7 @@
         const other = Q.other(l, id);
         /* 實體層：有幾條跳線沒在轉送（STP 阻擋、模組不對、極性接反……） */
         const idle = (l.members || []).filter((m) => !G.Phys.mState(l, m).fwd).length;
-        list.appendChild(h('div', { class: 'row between small', style: { cursor: opts.onLink ? 'pointer' : 'default' }, onclick: opts.onLink ? () => opts.onLink(l.id) : null },
+        list.appendChild(h('div', { class: 'row between small', 'data-hint': opts.onLink ? 'dev-link:' + l.id : null, style: { cursor: opts.onLink ? 'pointer' : 'default' }, onclick: opts.onLink ? () => opts.onLink(l.id) : null },
           h('span', {}, '→ ', Q.nodeName(other), l.zone && Q.nodeKind(id) === 'firewall' ? h('span', { class: 'chip', style: { marginLeft: '4px' } }, ZONE_NAMES[l.zone]) : null,
             l.lacp && l.members && l.members.length > 1 ? h('span', { class: 'chip', style: { marginLeft: '4px' } }, 'LACP') : null),
           h('span', { class: 'mono ' + (l.status !== 'up' || (idle && idle === (l.members || []).length) ? 'bad-t' : idle ? 'warn-t' : ls ? U.utilClass(ls.util) + '-t' : '') },
@@ -341,7 +341,7 @@
     card.appendChild(h('div', { class: 'row wrap' },
       h('button', { class: 'btn primary sm', onclick: () => UI.go('sys:vm') }, '虛擬化管理'),
       v.disk !== 'san' ? h('button', { class: 'btn sm', 'data-hint': 'vm-san:' + id, disabled: !G.VM.sanUp() || null, onclick: () => UI.res(G.VM.toSan(id)) }, '硬碟搬到 SAN') : null,
-      h('button', { class: 'btn danger sm', onclick: () => UI.confirm('刪除 VM', `刪除 ${v.name}？上面的服務會立刻停止。`, '刪除', () => UI.res(G.VM.remove(id)), 'danger') }, '刪除 VM')));
+      h('button', { class: 'btn danger sm', 'data-hint': 'vm-del:' + id, onclick: () => UI.confirm('刪除 VM', `刪除 ${v.name}？上面的服務會立刻停止。`, '刪除', () => UI.res(G.VM.remove(id)), 'danger') }, '刪除 VM')));
     return card;
   };
 
