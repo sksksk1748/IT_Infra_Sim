@@ -59,8 +59,13 @@
     earthT.wrapS = T.RepeatWrapping;
     const earthM = K.texMat(earthT, { metalness: 0, roughness: 0.95 });
     const DEEP = -B1 + FH + 2.4;
-    const secL = K.plane(90 - W / 2, DEEP, earthM); secL.position.set(-(90 + W / 2) / 2, -DEEP / 2, D / 2); root.add(secL);
-    const secR = K.plane(90 - W / 2, DEEP, earthM); secR.position.set((90 + W / 2) / 2, -DEEP / 2, D / 2); root.add(secR);
+    /* 整塊地（含周邊城鎮）：x ±BX、z 從 BZ 到前緣 D / 2；四邊都是土壤剖面 */
+    const BX = 250, BZ = -290;
+    const secL = K.plane(BX - W / 2, DEEP, earthM); secL.position.set(-(BX + W / 2) / 2, -DEEP / 2, D / 2); root.add(secL);
+    const secR = K.plane(BX - W / 2, DEEP, earthM); secR.position.set((BX + W / 2) / 2, -DEEP / 2, D / 2); root.add(secR);
+    for (const [w, x, z, ry] of [[D / 2 - BZ, -BX, (D / 2 + BZ) / 2, -Math.PI / 2], [D / 2 - BZ, BX, (D / 2 + BZ) / 2, Math.PI / 2], [2 * BX, 0, BZ, Math.PI]]) {
+      const sk = K.plane(w, DEEP, earthM); sk.rotation.y = ry; sk.position.set(x, -DEEP / 2, z); sk.raycast = () => {}; root.add(sk);
+    }
     const secB = K.plane(W, 1.6, K.std('#3a2f27', { roughness: 0.95 })); secB.position.set(0, B1 - FH - 1.2, D / 2); root.add(secB);
     const gs = new T.Shape();
     [[-90, 70], [90, 70], [90, -D / 2], [W / 2, -D / 2], [W / 2, D / 2], [-W / 2, D / 2], [-W / 2, -D / 2], [-90, -D / 2]].forEach(([x, y], i) => (i ? gs.lineTo(x, y) : gs.moveTo(x, y)));
@@ -70,6 +75,9 @@
     /* 周邊街景：大道、斑馬線、行人與車流、行道樹、路燈、對面街廓、公園 */
     const city = M3.city ? M3.city(api) : null;
     if (city) root.add(city.obj);
+    /* 再往外是整個城鎮：住宅區、學校、超市、湖濱公園、夜市…（像模擬人生那樣有人在生活） */
+    const town = M3.town ? M3.town(api, { city }) : null;
+    if (town) root.add(town.obj);
     let nightK = 0;
 
     /* ---------- B1 機房 ---------- */
@@ -889,6 +897,7 @@
       refreshSel();
       syncSky();
       if (city) city.sync(s.time, nightK);
+      if (town) town.sync(s.time, nightK);
     }
 
     /* ---------- 圖例 ---------- */
@@ -900,6 +909,10 @@
     let showFlow = true;
     const flowBtn = U.h('button', { class: 'btn xs on', onclick: () => { showFlow = !showFlow; flowBtn.classList.toggle('on', showFlow); api.request(); } }, '流量動畫');
     api.bar.insertBefore(flowBtn, api.bar.firstChild.nextSibling);
+    if (town && api.view) {
+      const townBtn = U.h('button', { class: 'btn xs', title: '拉遠俯瞰大樓周邊的整個城鎮', onclick: () => api.view(town.board, 0.62, 0.7, 0.98) }, '鳥瞰城鎮');
+      api.bar.insertBefore(townBtn, flowBtn.nextSibling);
+    }
 
     /* ---------- 選取：外框 + 資訊卡（點一下選取、點兩下拉近，要進入樓層請按卡片上的按鈕） ---------- */
     let sel = null, selEls = null;
@@ -909,6 +922,7 @@
     root.add(selLine);
     const norm = (p) => (p.kind === 'pane' ? { kind: 'floor', id: (floors[Math.floor(p.inst / per)] || floors[0]).f.id } : p.kind === 'rack' ? { kind: 'b1' } : p);
     function info(p) {
+      if (town && town.owns(p)) return town.info(p);
       const s = G.S, sim = G.R.sim || { floors: {}, links: {}, isp: {} };
       if (p.kind === 'floor') {
         const fl = floors.find((x) => x.f.id === p.id);
@@ -994,6 +1008,7 @@
         acts.push(btn('拉近', () => api.focus(fabBody, 0.5)));
       } else if (cur.kind === 'fablot') acts.push(btn('拉近', () => api.focus(fabBody, 0.5), true));
       else if (cur.kind === 'cub') acts.push(btn('廠務（電力、純水、氣體、化學品）', () => opts.onPlant && opts.onPlant(), true), btn('拉近', () => api.focus(cub.towers[0], 0.35)));
+      else if (town && town.owns(cur)) acts.push(btn('拉近', () => { const o = town.focusObj(cur); if (o) api.focus(o, cur.kind === 'house' ? 0.45 : 0.6); }, true));
       const title = U.h('b', {}, L[0]), lines = U.h('div', { class: 'ls' });
       U.mount(panel, U.h('div', { class: 'hd' }, title, U.h('button', { class: 'btn ghost xs', 'aria-label': '取消選取', onclick: () => { sel = null; renderSel(); } }, '✕')), lines, U.h('div', { class: 'row wrap' }, ...acts));
       selEls = { title, lines };
@@ -1012,6 +1027,10 @@
         selLine.scale.set(FB.x1 - FB.x0 + 0.8, FB.h + 0.6, FB.z1 - FB.z0 + 0.8);
         selLine.position.set((FB.x0 + FB.x1) / 2, FB.h / 2, (FB.z0 + FB.z1) / 2);
         selLine.visible = true;
+      } else if (town && town.owns(cur)) {
+        const bb = town.selBox(cur);
+        if (bb) { selLine.scale.set(bb.sx, bb.sy, bb.sz); selLine.position.set(bb.x, bb.y, bb.z); }
+        selLine.visible = !!bb;
       } else selLine.visible = false;
       api.request();
     }
@@ -1032,14 +1051,17 @@
     const sky = new T.Mesh(new T.SphereGeometry(900, 32, 16), new T.MeshBasicMaterial({ map: skyT, side: T.BackSide, depthWrite: false }));
     sky.raycast = () => {};
     sky.renderOrder = -10;
-    root.add(sky);
+    /* 天空、日月、星星跟著鏡頭走：拉遠看整個城鎮時也不會飛出天空球外面 */
+    const skyG = new T.Group();
+    root.add(skyG);
+    skyG.add(sky);
     const sun = new T.Mesh(new T.SphereGeometry(22, 20, 14), new T.MeshBasicMaterial({ color: C('#fff1c2') }));
     const moon = new T.Mesh(new T.SphereGeometry(13, 20, 14), new T.MeshBasicMaterial({ color: C('#dfe7ff') }));
     sun.raycast = moon.raycast = () => {};
-    root.add(sun, moon);
+    skyG.add(sun, moon);
     const STARS = fx.points(260, 2.2, { additive: true });
     STARS.obj.renderOrder = -9;
-    root.add(STARS.obj);
+    skyG.add(STARS.obj);
     const starDir = [];
     for (let i = 0; i < 260; i++) {
       const a = Math.random() * Math.PI * 2, e = Math.asin(0.12 + Math.random() * 0.86);
@@ -1053,7 +1075,21 @@
     const lerpHex = (a, b, t) => { const A = fx.rgb(a), B = fx.rgb(b); return `rgb(${Math.round((A[0] + (B[0] - A[0]) * t) * 255)},${Math.round((A[1] + (B[1] - A[1]) * t) * 255)},${Math.round((A[2] + (B[2] - A[2]) * t) * 255)})`; };
     const lights = api.scene.children.filter((o) => o.isLight);
     const lightBase = lights.map((l) => l.intensity);
-    let skyHour = -1;
+    let skyHour = -1, outdoor = null;
+    const dimC = new T.Color(), NIGHT_TINT = new T.Color(0.2, 0.23, 0.33);
+    function outdoorMats() {
+      if (outdoor) return outdoor;
+      outdoor = [];
+      const seen = new Set();
+      for (const g of [city && city.obj, town && town.obj]) {
+        if (!g) continue;
+        g.traverse((o) => {
+          if (!o.material) return;
+          for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !seen.has(m)) { seen.add(m); outdoor.push([m, m.color.clone()]); }
+        });
+      }
+      return outdoor;
+    }
     function syncSky() {
       const hr = U.hourOf(G.S.time);
       if (Math.abs(hr - skyHour) < 0.1) return;
@@ -1081,6 +1117,9 @@
       moon.visible = moon.position.y > -20;
       const day = U.clamp(Math.sin(sa) * 2.2 + 0.2, 0, 1);
       lights.forEach((l, i) => { l.intensity = lightBase[i] * (0.42 + 0.58 * day); });
+      /* 街區和城鎮的表面顏色也跟著變暗，晚上才看得出亮著的窗戶、路燈和夜市（會發光的材質不受影響；大樓本體不動，維持好讀） */
+      dimC.setRGB(1, 1, 1).lerp(NIGHT_TINT, 1 - day);
+      for (const [m, c] of outdoorMats()) m.color.copy(c).multiply(dimC);
       const night = 1 - U.clamp(Math.sin(sa) * 3 + 0.6, 0, 1);
       nightK = night;
       STARS.begin();
@@ -1091,7 +1130,8 @@
     const tmp = [0, 0, 0];
     const RED = fx.rgb('#ff4d4d');
     return {
-      obj: root, frame: frameBox, view: { yaw: 0.5, pitch: 0.14, fill: 0.94 },
+      obj: root, frame: frameBox, view: { yaw: 0.5, pitch: 0.14, fill: 0.94, zoomOut: 3.6 },
+      panFrame: town ? town.pan : null,
       sync,
       animating: () => true,
       tick(dt, t) {
@@ -1133,6 +1173,8 @@
         P.end();
         tickFx(dt);
         if (city) city.tick(dt, t);
+        if (town) town.tick(dt, t);
+        skyG.position.copy(api.camera.position);
         for (const m of marks) m.s.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.4 : 0.3;
         for (const sp of strips) if (sp.blink) sp.st.visible = Math.sin(t * Math.PI * sp.blink) > -0.2; else if (!sp.st.visible) sp.st.visible = true;
         beacon.material.emissiveIntensity = Math.sin(t * 3) > 0.6 ? 2.4 : 0.3;
@@ -1159,6 +1201,7 @@
       pickables: () => [root],
       focusObj: (p) => {
         p = norm(p);
+        if (town && town.owns(p)) return town.focusObj(p);
         if (p.kind === 'floor') { const fl = floors.find((x) => x.f.id === p.id); return fl ? fl.glass : null; }
         if (p.kind === 'b1' || p.kind === 'dev' || p.kind === 'rack') return b1Floor;
         if (p.kind === 'fabb' || p.kind === 'fablot') return fabBody;
@@ -1178,6 +1221,7 @@
       dispose() {
         offTheme();
         if (city) city.dispose();
+        if (town) town.dispose();
         for (const fl of floors) fl.tag.remove();
         for (const a of atks) if (a.tag) a.tag.remove();
         for (const m of marks) if (m.tag) m.tag.remove();

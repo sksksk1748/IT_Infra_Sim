@@ -456,6 +456,17 @@
     api.refit = () => resize();
     /** 目前鏡頭距離 / 預設距離（1 = 全景，越小代表拉得越近） */
     api.zoomRatio = () => (v.homeV && v.dist ? v.dist / v.homeV.dist : 1);
+    /** 從指定角度把某個物件整個放進畫面（例如鳥瞰整個城鎮） */
+    api.view = (obj, yaw, pitch, fill) => {
+      if (!v.camera) return;
+      const f = framing(obj);
+      if (!isFinite(f.radius) || f.radius <= 0) return;
+      const d = fitDist(v.camera, f, yaw, pitch, fill || 0.9);
+      camAt(v.camera, v.center, v.dist, v.yaw, v.pitch, opts.minFar);
+      v.fly = { c0: v.center.clone(), c1: f.center.clone(), d0: v.dist, d1: U.clamp(d, v.minD, v.maxD), y0: v.yaw, y1: nearYaw(v.yaw, yaw), p0: v.pitch, p1: pitch, t: 0 };
+      v.atHome = false;
+      v.needs = true;
+    };
     /** 把鏡頭飛到某個物件（保持目前角度） */
     api.focus = (obj, fill) => {
       if (!v.camera) return;
@@ -508,8 +519,10 @@
         const fit = vw.balance ? balanceFit(v.camera, f, vw.yaw, vw.pitch, vw.fill || 0.8) : { center: f.center, dist: fitDist(v.camera, f, vw.yaw, vw.pitch, vw.fill || 0.8) };
         const d = fit.dist;
         v.homeV = { center: fit.center.clone(), dist: d, yaw: vw.yaw, pitch: vw.pitch };
-        v.minD = d * 0.06; v.maxD = d * 2.2;
-        v.bounds = f;
+        v.minD = d * 0.06; v.maxD = d * (vw.zoomOut || 2.2);
+        /* panFrame：場景可以另外給一個比取景更大的平移範圍（例如大樓周邊的整個城鎮） */
+        v.bounds = v.sc.panFrame ? framing(v.sc.panFrame) : f;
+        v.panPad = v.sc.panFrame ? 0 : f.radius * 0.6;
         if (v.atHome && !v.fly) { v.center = fit.center.clone(); v.dist = d; v.yaw = vw.yaw; v.pitch = vw.pitch; }
       }
       v.needs = true;
@@ -600,7 +613,7 @@
         up.setFromMatrixColumn(v.camera.matrixWorld, 1);
         v.center.addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
         if (v.bounds) {
-          const b = v.bounds.bbox, m = v.bounds.radius * 0.6;
+          const b = v.bounds.bbox, m = v.panPad || 0;
           v.center.x = U.clamp(v.center.x, b.min.x - m, b.max.x + m);
           v.center.y = U.clamp(v.center.y, b.min.y - m, b.max.y + m);
           v.center.z = U.clamp(v.center.z, b.min.z - m, b.max.z + m);

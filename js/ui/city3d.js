@@ -11,6 +11,7 @@
 
   /* ---------- 版面 ---------- */
   const Z0 = -70, Z1 = 11;                       /* 街道南北範圍（前緣是大樓剖面的切面） */
+  const ZF = -290;                               /* 車流的最遠端：大道往後延伸穿過整個城鎮（town3d.js 畫那一段路面） */
   const ROAD = { x0: -47, x1: -33 };             /* 新曜大道 */
   const NEAR = { x0: -33, x1: -29, c: -31 };     /* 大樓這一側的人行道 */
   const FAR = { x0: -51, x1: -47, c: -49 };      /* 對面人行道 */
@@ -277,7 +278,7 @@
       bus: { len: 12, w: 2.5, h: 2.6, cab: 0.45, cabLen: 0.94, v: [8, 10], cols: ['#2f8f6f', '#3a6fb8'] },
       scooter: { len: 1.9, w: 0.7, h: 0.55, cab: 0, cabLen: 0, v: [9, 13], cols: ['#e8e8e8', '#b33a3a', '#2f5d8a', '#1f2327', '#f2c14e', '#8a959e'], rider: true },
     };
-    const MAXV = 48;
+    const MAXV = 84;
     const vBody = inst(unit, whiteM(), MAXV, () => '#ffffff');
     const vCab = inst(unit, mat(K.std('#1d2730', { metalness: 0.4, roughness: 0.25 })), MAXV);
     const vUnder = inst(unit, mat(K.std('#141719', { roughness: 0.9 })), MAXV);
@@ -300,8 +301,11 @@
       tc.copy(C(vt.cols[Math.floor(Math.random() * vt.cols.length)]));
       vBody.setColorAt(slot, tc);
       vBody.instanceColor.needsUpdate = true;
-      return { li, type, vt, z: L.dir > 0 ? Z0 - vt.len : Z1 + vt.len, v: U.rand(vt.v[0], vt.v[1]), vmax: U.rand(vt.v[0], vt.v[1]), slot, x: L.x + (type === 'scooter' ? U.rand(-0.7, 0.7) : 0), busStop: type === 'bus' && L.dir < 0 && L.curb ? 0 : -1 };
+      return { li, type, vt, z: L.dir > 0 ? ZF - vt.len : Z1 + vt.len, v: U.rand(vt.v[0], vt.v[1]), vmax: U.rand(vt.v[0], vt.v[1]), slot, x: L.x + (type === 'scooter' ? U.rand(-0.7, 0.7) : 0), busStop: type === 'bus' && L.dir < 0 && L.curb ? 0 : -1 };
     }
+
+    /** 給城鎮（town3d）用的掛勾：yieldAt(方向, 車頭 z) → 要在多遠之前停下來 */
+    const ext = { yieldAt: null };
 
     /* ---------- 密度：跟著遊戲時間 ---------- */
     let hour = 9, weekend = false, night = 0, pedTarget = 20, carRate = 0.5;
@@ -387,7 +391,7 @@
       LANES.forEach((Ln, li) => {
         laneAcc[li] += dt * carRate * (Ln.curb ? 0.45 : 0.32);
         const last = laneLast[li];
-        const clear = !last || cars.indexOf(last) < 0 || (Ln.dir > 0 ? last.z - Z0 : Z1 - last.z) > last.vt.len + 6;
+        const clear = !last || cars.indexOf(last) < 0 || (Ln.dir > 0 ? last.z - ZF : Z1 - last.z) > last.vt.len + 6;
         if (laneAcc[li] >= 1 && clear && vFree.length) { laneAcc[li] = 0; const c = newCar(li); cars.push(c); laneLast[li] = c; }
         else if (laneAcc[li] > 1.5) laneAcc[li] = 1.5;
       });
@@ -416,6 +420,8 @@
             const dist = dir > 0 ? stopZ - front : front - stopZ;
             if (ph.car === 'r' || boxBlocked || dist > c.v * 1.2) limit = Math.min(limit, dist);
           }
+          /* 城鎮的車已經預約了前面的路口（正在穿越大道）：在路口前停下來讓它過 */
+          if (ext.yieldAt) { const y = ext.yieldAt(dir, front, c.v); if (y < limit) limit = y; }
           if (c.busStop === 0) {
             const dist = (c.z - c.vt.len / 2) - (BUS - 3);
             if (dist <= 0.2) { c.busStop = U.rand(5, 9); }
@@ -429,12 +435,12 @@
       }
       for (let i = cars.length - 1; i >= 0; i--) {
         const c = cars[i], dir = LANES[c.li].dir;
-        if ((dir > 0 && c.z > Z1 + c.vt.len) || (dir < 0 && c.z < Z0 - c.vt.len)) { vFree.push(c.slot); cars.splice(i, 1); }
+        if ((dir > 0 && c.z > Z1 + c.vt.len) || (dir < 0 && c.z < ZF - c.vt.len)) { vFree.push(c.slot); cars.splice(i, 1); }
       }
       for (const c of cars) {
         const dir = LANES[c.li].dir, vt = c.vt;
         /* 剖面切在 z = 11，超出的部分不畫 */
-        const vis = c.z - vt.len / 2 < Z1 && c.z + vt.len / 2 > Z0;
+        const vis = c.z - vt.len / 2 < Z1 && c.z + vt.len / 2 > ZF;
         const s = vis ? 1 : 0;
         const sc = c.slot;
         setM(vBody, sc, c.x, 0.35 + vt.h / 2 + (vt.rider ? 0 : 0.1), c.z, vt.w * s, vt.h * s, vt.len * s);
@@ -462,7 +468,8 @@
     /* 除錯用：在主控台可以從場景找到街景的狀態 */
     root.userData.city = { cars, peds, phase, STOP, XW };
     return {
-      obj: root, sync, tick,
+      obj: root, sync, tick, ext, LANES,
+      cars: () => cars,
       stats: () => ({ peds: peds.length, cars: cars.length, pedTarget, carRate }),
       dispose() { for (const m of own) m.dispose(); winT.dispose(); litT.dispose(); glowT.dispose(); },
     };
