@@ -250,6 +250,7 @@ powershell -ExecutionPolicy Bypass -File tools/serve.ps1 -Port 8080
 index.html              進入點（載入順序很重要）
 css/style.css           介面樣式（深色為主、支援淺色主題、手機版面）
 tools/serve.ps1         本機開發伺服器
+tools/blender/          3D 模型的 Blender 腳本（人物、汽車、公車、機車）；build.py 匯出成 js/assets/models.js
 js/core/util.js         工具函式、格式化、DOM、事件匯流排
 js/core/cloud-config.js 雲端存檔的 Firebase 設定（公開識別碼；null = 不啟用雲端存檔）
 firestore.rules         雲端存檔的 Firestore 安全規則（每個玩家只能讀寫自己的 3 格存檔）
@@ -304,7 +305,9 @@ js/ui/
   fx3d.js               3D 特效：發光粒子、粒子發射器（火花 / 煙 / 熱浪）、折線路徑、冷熱氣流
   anim3d.js             知識庫原理動畫（光纖、PoE、HA、冷熱通道、Wi-Fi）
   room3d.js             3D 機房（兩組冷熱通道、依實際上架位置、狀態燈、接線、氣流、門禁入口、事件特效、點選上架）
+  actors3d.js           街景共用的人物與車輛（載入 js/assets/models.js、走路等動作、遠近景切換）
   city3d.js             3D 大樓周邊街景（大道、斑馬線與紅綠燈、行人、車流、路燈、街廓）
+  town3d.js             大樓周圍的城鎮（住宅、公寓、國小、湖濱公園、夜市、超市、運動中心，居民與社區車的作息）
   tower3d.js            3D 大樓剖面（主幹線、即時流量、ISP 進線、攻擊路徑、日夜、事件特效、晶圓廠工地與廠房、中央廠務區）
   floor3d.js            3D 樓層內部（隔間牆、座位與人、AP 與訊號波紋、覆蓋層、線路、事件）
   canteen3d.js          3D 員工餐廳（廚房設備、廚師、自助餐檯與收銀台、美食街攤位、用餐座位與人潮、爐火與蒸氣）
@@ -327,6 +330,7 @@ js/main.js              啟動
 - **新知識卡**：`js/data/knowledge.js`；要附 3D 模型的話，在 `js/ui/models3d.js` 的 `M3.KB` 對應卡片 id 與模型 id。
 - **新原理動畫**：在 `js/ui/anim3d.js` 用 `M3.register(id, fn, { name, cap })` 登錄一個回傳 `{ obj, notes, view, anim(dt, t), caption() }` 的模型，再加進 `M3.KB`。
 - **新設備的 3D 模型**：在 `js/ui/models3d.js` 的 `SPEC` 加一筆，用區塊（`ports`、`psu`、`fan`、`drives`、`leds`…）描述前後面板；區塊的 `label` 會自動變成零件標示。
+- **街景的人物與車輛**：改 `tools/blender/person.py`、`cars.py`（轎車、休旅車、廂型車、公車的尺寸表）、`scooter.py`，再執行 `& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/build.py` 重新匯出（後面加 `-- --blend tools/blender/models.blend` 會另存一份可以用 Blender 打開看的檔案）。模型轉成 `.js` 是為了讓 `file://` 也能載入。
 - **新據點**：在 `js/data/sites.js` 的 `G.SITES` 加一筆（人數、各種線路的延遲與掉包、每人的 ERP / 檔案 / 上網 / 電話用量）；與台灣的時差寫在 `js/sim/wan.js` 的 `TZ`，地圖上的位置寫在 `js/ui/view-wan.js` 的 `POS`。
 - **新章節或任務**：`js/data/campaign.js`，任務的 `check` 是一個回傳 true / false 的函式；`sustain` 代表要持續多少遊戲分鐘。
 - **新任務的提示**：在 `js/data/hints.js` 用任務 id 加一個回傳步驟陣列的函式；每一步 `{ text, short, go, path, done }`，`path` 是由粗到細的 `data-hint` 名稱（例如 `nav:shop` → `tab:shop:net` → `buy:NR-1100`），畫面上找得到的最細那一個會被標出來。要被提示的按鈕加上 `data-hint` 屬性即可。

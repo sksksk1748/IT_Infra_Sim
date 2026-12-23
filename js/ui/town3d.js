@@ -67,9 +67,6 @@
   const FLOWER = ['#e84a5f', '#ffb84d', '#f7e04a', '#b46bd6', '#ff8fb1', '#ffffff', '#ff6b3d'];
   const CARC = ['#e8e8e8', '#2b2f33', '#8a959e', '#b33a3a', '#2f5d8a', '#d9d4c7', '#3f6f48', '#c0c6cb', '#f2c14e', '#7a2f2f'];
   const SUR = ['陳', '林', '黃', '張', '李', '王', '吳', '劉', '蔡', '楊', '許', '鄭', '謝', '郭', '洪', '曾', '邱', '廖', '賴', '周', '葉', '蘇', '莊', '呂', '江', '何', '蕭', '羅', '高', '潘'];
-  const SHIRT = ['#5aa9f0', '#e8e4dc', '#43c59e', '#f2c14e', '#8f7cf0', '#e86fa8', '#2f3a44', '#c85a4a', '#9aa7ad', '#3f6f8f', '#f0823a', '#6d8f5a', '#ff6b6b', '#4ecdc4'];
-  const PANTS = ['#2b3238', '#3a4a66', '#4d4a45', '#1f2327', '#6b7780', '#8a6a4e'];
-  const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
   /* 頭上冒出來的小圖示（聊天、下課、打球、逛夜市…） */
   const EMO = ['☕', '🐶', '⚽', '🍜', '📱', '🌧️', '😂', '❤️', '🎵', '🛒', '📶', '💡', '🍖', '🏀', '🍢', '🌸', '📚', '🙏'];
   const TALK = [0, 1, 3, 4, 5, 6, 7, 8, 10, 11, 15, 16];
@@ -977,17 +974,9 @@
     const aptStalls = [];
     for (let x = -244.7; x < -201; x += 2.6) { const s = { spot: parkSpots.length }; aptStalls.push(s); parkSpots.push({ x, z: 6.3, ry: Math.PI, col: pickR(CARC), suv: R() < 0.3, on: R() < 0.7 }); }
     const NPK = parkSpots.length;
-    const pkBody = dyn(unit, whiteM(), NPK, (i) => parkSpots[i].col);
-    const pkCab = dyn(unit, std('#1d2730', { metalness: 0.4, roughness: 0.25 }), NPK);
-    function drawParked() {
-      parkSpots.forEach((p, i) => {
-        if (!p.on) { hideI(pkBody, i); hideI(pkCab, i); return; }
-        const h = p.suv ? 1.0 : 0.8, len = p.suv ? 4.7 : 4.4;
-        setI(pkBody, i, p.x, Y0 + 0.35 + h / 2, p.z, 1.8, h, len, p.ry);
-        setI(pkCab, i, p.x - Math.sin(p.ry) * 0.25, Y0 + 0.4 + h + 0.3, p.z - Math.cos(p.ry) * 0.25, 1.65, 0.62, len * 0.56, p.ry);
-      });
-      pkBody.instanceMatrix.needsUpdate = pkCab.instanceMatrix.needsUpdate = true;
-    }
+    const pkCars = keep(M3.parked(T, NPK, ['sedan', 'suv']));
+    root.add(pkCars.obj);
+    const drawParked = () => pkCars.set(parkSpots.filter((p) => p.on).map((p) => ({ kind: p.suv ? 'suv' : 'sedan', x: p.x, y: Y0, z: p.z, ry: p.ry, col: CC(p.col) })));
 
     /* ======================================================================
      * 居民
@@ -1056,20 +1045,11 @@
       return null;
     };
 
-    /* ---------- 人（一個人 = 褲子 + 上衣 + 頭三個 instance） ---------- */
-    const MAXT = 260;
-    const pantsG = keep(new T.CylinderGeometry(0.15, 0.13, 0.52, 8)); pantsG.translate(0, 0.26, 0);
-    const shirtG = keep(new T.CylinderGeometry(0.19, 0.23, 0.78, 8)); shirtG.translate(0, 0.9, 0);
-    const headG = keep(new T.SphereGeometry(0.13, 10, 8)); headG.translate(0, 1.47, 0);
+    /* ---------- 人（模型、動作都在 actors3d.js；MAXT 是居民上限，另外留位置給機車騎士） ---------- */
+    const MAXT = 260, MAXL = 44;
     const hs = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
-    const tPants = dyn(pantsG, whiteM(), MAXT, (i) => PANTS[Math.floor(hs(i, 1) * PANTS.length)]);
-    const tBody = dyn(shirtG, whiteM(), MAXT, (i) => SHIRT[Math.floor(hs(i, 2) * SHIRT.length)]);
-    const tHead = dyn(headG, whiteM(), MAXT, (i) => SKIN[Math.floor(hs(i, 3) * SKIN.length)]);
-    /* 頭髮：蓋住頭頂與後腦的半球，臉露在前面（+z 是正面） */
-    const hairG = keep(new T.SphereGeometry(0.142, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56)); hairG.translate(0, 1.49, -0.018);
-    const HAIR = ['#2a211c', '#3b2a20', '#1b1b1d', '#5a3b26', '#7a5230', '#c8a165', '#8a3b2a', '#d9d4cc'];
-    const tHair = dyn(hairG, whiteM(), MAXT, (i) => HAIR[Math.floor(hs(i, 4) * HAIR.length)]);
-    const PEOPLE = [tPants, tBody, tHead, tHair];
+    const people = keep(M3.people(T, MAXT + MAXL)), PP = M3.people;
+    root.add(people.obj);
     const agents = [], free = [];
     for (let i = MAXT - 1; i >= 0; i--) free.push(i);
     const kindCount = {};
@@ -1109,13 +1089,14 @@
     }
     const dropDog = (d) => { const i = dogs.indexOf(d); if (i >= 0) dogs.splice(i, 1); hideI(dBody, d.slot); hideI(dHead, d.slot); dogFree.push(d.slot); };
 
+    const SPORTY = new Set(['jog', 'hoops', 'swim', 'poolSwim', 'tramp', 'recess']), BAGGY = new Set(['errand', 'school', 'lake', 'shop', 'nm']);
     function spawn(kind, steps, opt) {
       if (!free.length || !steps || !steps.length) return null;
       opt = opt || {};
-      const a = { kind, slot: free.pop(), steps, si: 0, x: 0, z: 0, ry: 0, pose: 'walk', sc: (opt.kid ? U.rand(0.6, 0.7) : U.rand(0.95, 1.05)) * 1.15, ph: Math.random() * 6, lo: opt.lo !== undefined ? opt.lo : U.rand(-0.7, 0.7), hidden: true, bub: null, dog: null };
+      const a = { kind, slot: free.pop(), steps, si: 0, x: 0, z: 0, ry: 0, pose: 'walk', sc: (opt.kid ? U.rand(0.6, 0.7) : U.rand(0.95, 1.05)) * 1.15, ph: Math.random() * 6, gait: Math.random() * 6, look: PP.look({ kid: opt.kid, sport: SPORTY.has(kind), bag: kind === 'school' && opt.kid ? 0.95 : BAGGY.has(kind) ? 0.2 : 0 }), lo: opt.lo !== undefined ? opt.lo : U.rand(-0.7, 0.7), hidden: true, bub: null, dog: null };
       const s0 = steps.find((s) => s.pts || s.at);
       if (s0 && s0.pts) { a.x = s0.pts[0][0]; a.z = s0.pts[0][1]; } else if (s0) { a.x = s0.at[0]; a.z = s0.at[1]; }
-      a.bx = a.x; a.bz = a.z;
+      a.bx = a.px = a.x; a.bz = a.pz = a.z;
       agents.push(a);
       kindCount[kind] = (kindCount[kind] || 0) + 1;
       return a;
@@ -1124,7 +1105,6 @@
       dropBubble(a);
       if (a.dog) dropDog(a.dog);
       if (a.swing !== undefined) swings[a.swing].kid = null;
-      for (const im of PEOPLE) hideI(im, a.slot);
       free.push(a.slot);
       kindCount[a.kind]--;
     }
@@ -1208,7 +1188,9 @@
         const list = houses.filter((h) => h.tramp);
         if (!list.length) return;
         const h = list[Math.floor(Math.random() * list.length)];
-        spawn('tramp', [go([h.back, h.tramp], 1.3, 'run'), stay(U.rand(20, 50), 'bounce', { at: h.tramp }), go([h.tramp, h.back], 1.3, 'run')], { kid: true, lo: 0 });
+        /* 同一張彈跳床可能有好幾個小孩，各跳各的位置 */
+        const g = (kindCount.tramp || 0) * 2.4, at = [h.tramp[0] + Math.cos(g) * 0.75, h.tramp[1] + Math.sin(g) * 0.75];
+        spawn('tramp', [go([h.back, at], 1.3, 'run'), stay(U.rand(20, 50), 'bounce', { at }), go([at, h.back], 1.3, 'run')], { kid: true, lo: 0 });
       },
       swing() {
         const idx = swings.findIndex((s) => !s.kid);
@@ -1225,7 +1207,9 @@
         const zc = (p.z0 + p.z1) / 2 + U.rand(-0.8, 0.8), x0 = p.x0 + 0.7, x1 = p.x1 - 0.7;
         const laps = [];
         for (let k = 0; k < 3; k++) laps.push([x0, zc], [x1, zc]);
-        spawn('swim', [go([h.back, [x0 - 1.2, zc]], 1.1), go(laps, 0.75, 'swim'), go([[x0 - 1.2, zc], h.back], 1.1)], { lo: 0, kid: Math.random() < 0.5 });
+        laps.push([x0, zc]);   /* 最後游回起點才上岸 */
+        const side = [[x0 - 1.7, h.back[1]], [x0 - 1.7, zc]];   /* 從池邊繞過去，不要踩在水面上 */
+        spawn('swim', [go([h.back].concat(side), 1.1), go(laps, 0.75, 'swim'), go(side.slice().reverse().concat([h.back]), 1.1)], { lo: 0, kid: Math.random() < 0.5 });
       },
       patio() {
         const list = houses.filter((h) => h.patio);
@@ -1279,7 +1263,7 @@
         if (!on.length) return;
         const s = on[Math.floor(Math.random() * on.length)];
         const pts = [[s.x + 1.6, s.z], [s.x + 1.6, s.aisleZ], [115, -41.5], [115, -43.9]];
-        spawn('shop', [go(Math.random() < 0.5 ? pts : pts.slice().reverse())], { lo: 0 });
+        spawn('shop', [go(Math.random() < 0.5 ? pts : pts.slice().reverse())], { lo: U.rand(-0.8, 0.8) });
       },
       nm() {
         const ent = PL.market(), from = Math.random() < 0.6 ? epHouse(rndHouse()) : PL.apts();
@@ -1300,13 +1284,16 @@
         const inP = trip(from, ent);
         if (!inP) return;
         const at = [U.rand(box[0], box[1]), U.rand(box[2], box[3])];
-        spawn('hoops', [go(inP.concat([at])), wander(box, U.rand(90, 240), U.rand(2, 2.8), 'run', { idle: 'hoop', p0: 0.8, p1: 2.5, emo: 13 }), go([at].concat(inP.slice().reverse()))]);
+        const way = inP.concat(apt ? [] : [[1.2, -230.5]]);   /* 運動中心：從球場東北角進出，直線走會穿過泳池 */
+        spawn('hoops', [go(way.concat([at])), wander(box, U.rand(90, 240), U.rand(2, 2.8), 'run', { idle: 'hoop', p0: 0.8, p1: 2.5, emo: 13 }), go([at].concat(way.slice().reverse()))]);
       },
       poolSwim() {
         const z = -244 + Math.floor(Math.random() * 5) * 2.2 + 1.1;
         const laps = [];
         for (let k = 0; k < 2; k++) laps.push([10.8, z], [34.2, z]);
-        spawn('poolSwim', [go([[24, -250], [10, z - 0.9]], 1.1), go(laps, 0.85, 'swim'), go([[10, z - 0.9], [24, -250]], 1.1)], { lo: 0 });
+        laps.push([10.8, z]);
+        const deck = [[24, -250.3], [8.6, -250.3], [8.6, z]];
+        spawn('poolSwim', [go(deck, 1.1), go(laps, 0.85, 'swim'), go(deck.slice().reverse(), 1.1)], { lo: 0 });
       },
     };
 
@@ -1478,31 +1465,25 @@
     const ENTRY = [];
     for (const e of EW) { if (e.lo <= BX0) ENTRY.push([e, 1, BX0]); ENTRY.push([e, -1, BX1]); }
     for (const n of NS) if (!n.avenue) { ENTRY.push([n, 1, BZ0]); if (n.hi >= BZ1) ENTRY.push([n, -1, BZ1]); }
+    /* len 跟 tools/blender 的模型一致，跟車距離才會對 */
     const VT = {
-      car: { len: 4.4, w: 1.8, h: 0.8, cab: 0.62, cabLen: 0.55, v: [7, 10] },
-      suv: { len: 4.8, w: 1.9, h: 1.0, cab: 0.75, cabLen: 0.62, v: [7, 9.5] },
-      van: { len: 5.2, w: 1.9, h: 1.5, cab: 0.5, cabLen: 0.85, v: [6.5, 8.5] },
-      scooter: { len: 1.9, w: 0.7, h: 0.55, cab: 0, cabLen: 0, v: [7, 10], rider: true },
+      car: { kind: 'sedan', len: 4.4, v: [7, 10] },
+      suv: { kind: 'suv', len: 4.7, v: [7, 9.5] },
+      van: { kind: 'van', len: 5.1, v: [6.5, 8.5] },
+      scooter: { kind: 'scooter', len: 1.86, v: [7, 10], rider: true },
     };
-    const MAXL = 44;
-    const cBody = dyn(unit, whiteM(), MAXL, () => '#ffffff');
-    const cCab = dyn(unit, std('#1d2730', { metalness: 0.4, roughness: 0.25 }), MAXL);
-    const cHeadM = basic('#fff4d6'), cTailM = basic('#ff3b30');
-    const cHead = dyn(unit, cHeadM, MAXL * 2), cTail = dyn(unit, cTailM, MAXL * 2);
-    const rBody = dyn(shirtG, whiteM(), MAXL, (i) => SHIRT[Math.floor(hs(i, 5) * SHIRT.length)]);
-    const rHelm = dyn(keep(new T.SphereGeometry(0.17, 10, 8).translate(0, 1.47, 0)), std('#ffffff', { roughness: 0.5 }), MAXL, (i) => ['#e8e8e8', '#2b2f33', '#b33a3a', '#f2c14e', '#2f5d8a'][Math.floor(hs(i, 6) * 5)]);
-    const cars = [], carFree = [];
-    for (let i = MAXL - 1; i >= 0; i--) carFree.push(i);
+    const traffic = keep(M3.vehicles(T, { kinds: ['sedan', 'suv', 'van', 'scooter'], max: MAXL, glow: { head: CC('#fff4d6'), tail: CC('#ff3b30') } }));
+    root.add(traffic.obj);
+    const cars = [];
     function newCar(route, type, col, park) {
-      if (!carFree.length || !route) return null;
+      if (cars.length >= MAXL || !route) return null;
       const vt = VT[type];
-      const c = { slot: carFree.pop(), pa: { P: route.pb.P, cum: route.pb.cum, len: route.pb.s() }, bx: route.bx, vt, s: 0, v: 0, vmax: U.rand(vt.v[0], vt.v[1]), x: 0, z: 0, ry: 0, pi: 1, park };
-      cBody.setColorAt(c.slot, CC(col));
-      cBody.instanceColor.needsUpdate = true;
+      const c = { pa: { P: route.pb.P, cum: route.pb.cum, len: route.pb.s() }, bx: route.bx, vt, s: 0, v: 0, vmax: U.rand(vt.v[0], vt.v[1]), x: 0, z: 0, ry: 0, pi: 1, park, col: CC(col), rider: vt.rider ? PP.look({ rider: true }) : null };
       posCar(c);
       cars.push(c);
       return c;
     }
+    const inTown = (c) => c.x >= BX0 && c.x <= BX1 && c.z >= BZ0 && c.z <= BZ1;
     function posCar(c) {
       const pa = c.pa, s = U.clamp(c.s, 0, pa.len);
       while (c.pi < pa.cum.length - 1 && pa.cum[c.pi] < s) c.pi++;
@@ -1533,6 +1514,8 @@
         const L2 = NS.find((n) => n.id === 'L2');
         route = carRoute(null, L2, -1, BZ1, (b, rr_, dd, opts) => opts.find((o) => o.r === r && o.d === d) || opts.find((o) => o.r === rr_) || opts[0], stop);
       }
+      const p0 = route && route.pb.P[0];
+      if (p0 && cars.some((c) => Math.hypot(c.x - p0[0], c.z - p0[1]) < 8)) return;   /* 進城的位置還有車，下次再進來，免得兩台疊在一起 */
       const c = newCar(route, sp.suv ? 'suv' : 'car', sp.col, h);
       if (!c) { h.carHome = true; parkSpots[h.spot].on = true; return; }
       h.carMoving = true; c.house = h;
@@ -1543,9 +1526,6 @@
         c.house.carMoving = false;
         if (c.park) { c.house.carHome = true; parkSpots[c.house.spot].on = true; drawParked(); }
       }
-      for (const im of [cBody, cCab, rBody, rHelm]) hideI(im, c.slot);
-      for (const im of [cHead, cTail]) { hideI(im, c.slot * 2); hideI(im, c.slot * 2 + 1); }
-      carFree.push(c.slot);
       cars.splice(i, 1);
     }
     /** 大道上的車這個距離內煞不住（v²/14 ≈ 7 m/s² 減速，再留一點餘裕） */
@@ -1588,8 +1568,11 @@
       for (const c of cars) {
         let limit = Infinity;
         const fx = Math.sin(c.ry), fz = Math.cos(c.ry);
+        /* 轉彎時車頭會掃過對向車道：路口已經是我的了，對向的車只是在它自己的車道停等，不算擋路（不然兩台會互等到天荒地老） */
+        const half = c.vt.len / 2, inBox = c.bx.some((q) => q.b.owner === c && c.s + half >= q.s0 - 0.05 && c.s - half <= q.s1 + 0.3);
         for (const o of cars) {
           if (o === c) continue;
+          if (inBox && Math.cos(o.ry - c.ry) < -0.3) continue;
           const dx = o.x - c.x, dz = o.z - c.z, f = dx * fx + dz * fz;
           if (f <= 0 || f > 18) continue;
           if (Math.abs(dx * fz - dz * fx) < 1.4) limit = Math.min(limit, f - (c.vt.len + o.vt.len) / 2 - 1.8);
@@ -1611,23 +1594,9 @@
         posCar(c);
       }
       for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i]; if (c.s >= c.pa.len - (c.park ? 0.3 : 0.01)) finishCar(c, i); }
-      for (const c of cars) {
-        const vt = c.vt, sc = c.slot;
-        const vis = c.x >= BX0 && c.x <= BX1 && c.z >= BZ0 && c.z <= BZ1 ? 1 : 0;
-        const sn = Math.sin(c.ry), cs = Math.cos(c.ry);
-        setI(cBody, sc, c.x, 0.35 + vt.h / 2 + (vt.rider ? 0 : 0.1), c.z, vt.w * vis, vt.h * vis, vt.len * vis, c.ry);
-        if (vt.cab) setI(cCab, sc, c.x - sn * vt.len * 0.06, 0.45 + vt.h + vt.cab / 2, c.z - cs * vt.len * 0.06, vt.w * 0.92 * vis, vt.cab * vis, vt.len * vt.cabLen * vis, c.ry);
-        else hideI(cCab, sc);
-        const lw = vt.rider ? 0 : vt.w / 2 - 0.25, hf = vt.len / 2 + 0.02;
-        for (const [k, s] of [[0, -1], [1, 1]]) {
-          if (vt.rider && k) { hideI(cHead, sc * 2 + k); hideI(cTail, sc * 2 + k); continue; }
-          setI(cHead, sc * 2 + k, c.x + sn * hf + cs * lw * s, 0.62, c.z + cs * hf - sn * lw * s, 0.32 * vis, 0.14 * vis, 0.05 * vis, c.ry);
-          setI(cTail, sc * 2 + k, c.x - sn * hf + cs * lw * s, 0.7, c.z - cs * hf - sn * lw * s, 0.26 * vis, 0.12 * vis, 0.05 * vis, c.ry);
-        }
-        if (vt.rider) { setI(rBody, sc, c.x - sn * 0.15, 0.2, c.z - cs * 0.15, vis, 0.85 * vis, vis, c.ry); setI(rHelm, sc, c.x - sn * 0.15, 0.2, c.z - cs * 0.15, vis, 0.85 * vis, vis, c.ry); }
-        else { hideI(rBody, sc); hideI(rHelm, sc); }
-      }
-      for (const im of [cBody, cCab, cHead, cTail, rBody, rHelm]) im.instanceMatrix.needsUpdate = true;
+      traffic.begin(camL);
+      for (const c of cars) if (inTown(c)) traffic.add(c.vt.kind, c.x, 0.03, c.z, c.ry, c.col, c.s);
+      traffic.end();
     }
 
     /* ---------- 每幀 ---------- */
@@ -1693,8 +1662,6 @@
     let perfT = 0, warm = false;
     const spawnAcc = {}, cullAcc = {}, camL = new T.Vector3();
     function cull(k) {
-      camL.copy(api.camera.position);
-      root.worldToLocal(camL);
       let best = null, bd = -1;
       for (const a of agents) {
         if (a.kind !== k) continue;
@@ -1738,6 +1705,7 @@
       if (dt <= 0) return;
       dt = Math.min(dt, 0.1);
       perfT = t;
+      root.worldToLocal(camL.copy(api.camera.position));   /* 遠近景切換、收人時挑離鏡頭最遠的，都用這個位置 */
       if (!warm && tgt.errand !== undefined) { warm = true; warmStart(); }
       /* 生成：每一種人低於目標人數就慢慢補（差越多補越快） */
       for (const k in SPAWN) {
@@ -1763,33 +1731,31 @@
         const a = agents[i];
         if (!tickAgent(a, dt)) { despawn(a); agents.splice(i, 1); }
       }
+      people.begin(camL);
+      pkCars.lod(camL);
       for (const a of agents) {
-        if (a.hidden) { for (const im of PEOPLE) hideI(im, a.slot); if (a.bub) a.bub.s.visible = false; continue; }
-        const s = a.sc;
-        let y = roadAt(a.x, a.z) ? 0.03 : 0.15, sq = 1, bob = 0, lean = 0, x = a.x, z = a.z;
+        /* 步伐跟著實際移動的距離走，腳才不會在地上滑（瞬間移動的不算） */
+        const mv = Math.hypot(a.x - a.px, a.z - a.pz);
+        a.px = a.x; a.pz = a.z;
+        if (mv < 1) a.gait += mv * PP.strideK(a.pose, a.sc);
+        if (a.hidden) { if (a.bub) a.bub.s.visible = false; continue; }
+        const s = a.sc, hip = PP.HIP * s;
+        let y = roadAt(a.x, a.z) ? 0.03 : 0.15, x = a.x, z = a.z;
         switch (a.pose) {
-          case 'walk': bob = Math.abs(Math.sin(t * 7 + a.ph)) * 0.05; sq = 1 - bob * 2; break;
-          case 'run': bob = Math.abs(Math.sin(t * 11 + a.ph)) * 0.09; sq = 1 - bob; break;
           case 'bounce': y = Y0 + 0.88 + Math.abs(Math.sin(t * 3.1 + a.ph)) * 1.25; break;
-          case 'swim': y = Y0 - 1.32 * s + Math.sin(t * 2.4 + a.ph) * 0.04; break;
-          case 'sit': y = Y0 + 0.02; sq = 0.45; bob = -0.28 * s; break;
+          case 'swim': y = Y0 - hip + 0.02; break; /* 趴在水面上划水 */
+          case 'sit': y = Y0 + 0.49 + 0.085 * s - hip; break; /* 椅面高 0.49 */
           case 'hoop': y += Math.max(0, Math.sin(t * 2.6 + a.ph)) * 0.6; break;
-          case 'bend': lean = 0.45 + Math.sin(t * 1.5 + a.ph) * 0.1; break;
-          case 'talk': bob = Math.abs(Math.sin(t * 2.2 + a.ph)) * 0.02; break;
           case 'swing': {
             const sw = swings[a.swing];
-            if (sw) { const ang = Math.sin(t * 2.1 + sw.ph) * 0.55; x = sw.x; z = sw.z - Math.sin(ang) * SWINGL; y = sw.y - Math.cos(ang) * SWINGL - 0.25; sq = 0.5; bob = -0.25 * s; a.ry = Math.PI; }
+            if (sw) { const ang = Math.sin(t * 2.1 + sw.ph) * 0.55; x = sw.x; z = sw.z - Math.sin(ang) * SWINGL; y = sw.y - Math.cos(ang) * SWINGL + 0.03 + 0.085 * s - hip; a.ry = Math.PI; }
             break;
           }
           default: break;
         }
-        setI(tPants, a.slot, x, y, z, s, s * sq, s, a.ry, lean);
-        setI(tBody, a.slot, x, y + bob, z, s, s, s, a.ry, lean);
-        setI(tHead, a.slot, x, y + bob, z, s, s, s, a.ry, lean);
-        setI(tHair, a.slot, x, y + bob, z, s, s, s, a.ry, lean);
-        if (a.bub) { a.bub.left -= dt; if (a.bub.left <= 0) dropBubble(a); else { a.bub.s.visible = true; a.bub.s.position.set(x, y + 2.35 * s + bob, z); } }
+        people.add(x, y, z, a.ry, s, a.look, PP.pose(a.pose, a.gait, t, a.ph));
+        if (a.bub) { a.bub.left -= dt; if (a.bub.left <= 0) dropBubble(a); else { a.bub.s.visible = true; a.bub.s.position.set(x, y + 2.4 * s, z); } }
       }
-      for (const im of PEOPLE) im.instanceMatrix.needsUpdate = true;
       /* 狗 */
       const dogDay = between(hour, 7, 20);
       for (let i = dogs.length - 1; i >= 0; i--) {
@@ -1834,6 +1800,9 @@
       waterT.offset.set((t * 0.03) % 1, (t * 0.02) % 1);
       pondT.offset.set((t * 0.012) % 1, 0);
       tickCars(dt);
+      /* 機車騎士坐在車上：車子移動完才擺，不然會落後一格 */
+      for (const c of cars) if (c.rider && inTown(c)) people.rider(c.x, 0.03, c.z, c.ry, c.rider, t);
+      people.end();
     }
     /* 湖上的鴨子 */
     const ducks = [];

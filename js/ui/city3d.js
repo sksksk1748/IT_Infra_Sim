@@ -214,19 +214,15 @@
 
     /* ---------- 行人 ---------- */
     const MAXP = 90;
-    const pantsG = new T.CylinderGeometry(0.15, 0.13, 0.52, 8); pantsG.translate(0, 0.26, 0);
-    const bodyG = new T.CylinderGeometry(0.19, 0.23, 0.78, 8); bodyG.translate(0, 0.9, 0);
-    const headG = new T.SphereGeometry(0.13, 10, 8); headG.translate(0, 1.47, 0);
-    const SHIRT = ['#5aa9f0', '#e8e4dc', '#43c59e', '#f2c14e', '#8f7cf0', '#e86fa8', '#2f3a44', '#c85a4a', '#9aa7ad', '#3f6f8f', '#f0823a', '#6d8f5a'];
-    const PANTS = ['#2b3238', '#3a4a66', '#4d4a45', '#1f2327', '#6b7780'];
-    const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
-    const whiteM = () => mat(K.std('#ffffff', { roughness: 0.8, metalness: 0 }));
-    const pPants = inst(pantsG, whiteM(), MAXP, (i) => PANTS[Math.floor(hash(i * 2.1) * PANTS.length)]);
-    const pBody = inst(bodyG, whiteM(), MAXP, (i) => SHIRT[Math.floor(hash(i * 3.7) * SHIRT.length)]);
-    const pHead = inst(headG, whiteM(), MAXP, (i) => SKIN[Math.floor(hash(i * 5.3) * SKIN.length)]);
+    const MAXV = 84;
+    /* 人物模型與走路動作在 actors3d.js；另外留位置給機車騎士 */
+    const people = M3.people(T, MAXP + MAXV), PP = M3.people;
+    own.push(people);
+    root.add(people.obj);
+    const camL = new T.Vector3();
     const peds = [];
     const pedFree = [];
-    for (let i = MAXP - 1; i >= 0; i--) { pedFree.push(i); for (const im of [pPants, pBody, pHead]) setM(im, i, 0, -50, 0, 0, 0, 0); }
+    for (let i = MAXP - 1; i >= 0; i--) pedFree.push(i);
     const walkX = (side) => (side === 'near' ? NEAR.c : FAR.c) + U.rand(-1.2, 1.2);
     const endZ = (dir) => (dir > 0 ? Z1 - 0.5 : Z0 + 0.5);
     function newPed(kind) {
@@ -265,43 +261,32 @@
         pts = Math.random() < 0.6 ? [[x, endZ(-dir)], [x, endZ(dir)]] : [[24.5, -32 + U.rand(-0.9, 0.9)], [89, -32 + U.rand(-0.9, 0.9)]];
         if (Math.random() < 0.5) pts.reverse();
       }
-      return { pts, seg: 0, d: 0, v: U.rand(1.15, 1.55), wait, slot: pedFree.pop(), ph: Math.random() * 6, stay: kind === 'bus' ? U.rand(20, 60) : 0 };
+      return { pts, seg: 0, d: 0, v: U.rand(1.15, 1.55), wait, slot: pedFree.pop(), ph: Math.random() * 6, stay: kind === 'bus' ? U.rand(20, 60) : 0, sc: U.rand(1.04, 1.15), gait: Math.random() * 6, look: PP.look({ office: (kind === 'in' || kind === 'out') && !weekend, bag: kind === 'in' || kind === 'out' ? 0.4 : 0.15 }) };
     }
     /** 在路口等紅燈：走到路緣（這一段還沒開始走）且行人燈不是綠燈 */
     const waiting = (p, canWalk) => p.seg === p.wait && p.d < 0.01 && !canWalk;
 
     /* ---------- 車輛 ---------- */
+    /* len 跟 tools/blender 的模型一致，跟車距離才會對 */
     const VT = {
-      car: { len: 4.5, w: 1.8, h: 0.8, cab: 0.62, cabLen: 0.55, v: [10, 14], cols: ['#e8e8e8', '#2b2f33', '#8a959e', '#b33a3a', '#2f5d8a', '#d9d4c7', '#3f6f48', '#c0c6cb'] },
-      taxi: { len: 4.6, w: 1.8, h: 0.8, cab: 0.62, cabLen: 0.55, v: [10, 14], cols: ['#f2c14e'] },
-      suv: { len: 4.8, w: 1.9, h: 1.0, cab: 0.75, cabLen: 0.62, v: [10, 13], cols: ['#1f2327', '#e8e8e8', '#5d666d', '#7a2f2f'] },
-      bus: { len: 12, w: 2.5, h: 2.6, cab: 0.45, cabLen: 0.94, v: [8, 10], cols: ['#2f8f6f', '#3a6fb8'] },
-      scooter: { len: 1.9, w: 0.7, h: 0.55, cab: 0, cabLen: 0, v: [9, 13], cols: ['#e8e8e8', '#b33a3a', '#2f5d8a', '#1f2327', '#f2c14e', '#8a959e'], rider: true },
+      car: { kind: 'sedan', len: 4.4, v: [10, 14], cols: ['#e8e8e8', '#2b2f33', '#8a959e', '#b33a3a', '#2f5d8a', '#d9d4c7', '#3f6f48', '#c0c6cb'] },
+      taxi: { kind: 'taxi', len: 4.4, v: [10, 14], cols: ['#f2c14e'] },
+      suv: { kind: 'suv', len: 4.7, v: [10, 13], cols: ['#1f2327', '#e8e8e8', '#5d666d', '#7a2f2f'] },
+      bus: { kind: 'bus', len: 12, v: [8, 10], cols: ['#2f8f6f', '#3a6fb8'] },
+      scooter: { kind: 'scooter', len: 1.86, v: [9, 13], cols: ['#e8e8e8', '#b33a3a', '#2f5d8a', '#1f2327', '#f2c14e', '#8a959e'], rider: true },
     };
-    const MAXV = 84;
-    const vBody = inst(unit, whiteM(), MAXV, () => '#ffffff');
-    const vCab = inst(unit, mat(K.std('#1d2730', { metalness: 0.4, roughness: 0.25 })), MAXV);
-    const vUnder = inst(unit, mat(K.std('#141719', { roughness: 0.9 })), MAXV);
-    const headM = mat(new T.MeshBasicMaterial({ color: C('#fff4d6') }));
-    const tailM = mat(new T.MeshBasicMaterial({ color: C('#ff3b30') }));
-    const vHead = inst(unit, headM, MAXV * 2), vTail = inst(unit, tailM, MAXV * 2);
-    const rBody = inst(bodyG, whiteM(), MAXV, (i) => SHIRT[Math.floor(hash(i * 9.1) * SHIRT.length)]);
-    const rHead = inst(new T.SphereGeometry(0.17, 10, 8).translate(0, 1.47, 0), mat(K.std('#ffffff', { roughness: 0.5 })), MAXV, (i) => ['#e8e8e8', '#2b2f33', '#b33a3a', '#f2c14e', '#2f5d8a'][Math.floor(hash(i * 4.3) * 5)]);
+    const headC = C('#fff4d6').clone(), tailC = C('#ff3b30').clone();   /* 車燈顏色，sync() 依日夜調亮度 */
+    const traffic = M3.vehicles(T, { kinds: ['sedan', 'taxi', 'suv', 'bus', 'scooter'], max: MAXV, glow: { head: headC, tail: tailC } });
+    own.push(traffic);
+    root.add(traffic.obj);
     const cars = [];
-    const vFree = [];
-    for (let i = MAXV - 1; i >= 0; i--) vFree.push(i);
     const laneLast = LANES.map(() => null);
-    const tc = new T.Color();
     function newCar(li) {
       const L = LANES[li];
       const r = Math.random();
       const type = L.curb ? (r < 0.62 ? 'scooter' : r < 0.72 ? 'bus' : r < 0.86 ? 'taxi' : 'car') : (r < 0.08 ? 'bus' : r < 0.22 ? 'taxi' : r < 0.42 ? 'suv' : r < 0.52 ? 'scooter' : 'car');
       const vt = VT[type];
-      const slot = vFree.pop();
-      tc.copy(C(vt.cols[Math.floor(Math.random() * vt.cols.length)]));
-      vBody.setColorAt(slot, tc);
-      vBody.instanceColor.needsUpdate = true;
-      return { li, type, vt, z: L.dir > 0 ? ZF - vt.len : Z1 + vt.len, v: U.rand(vt.v[0], vt.v[1]), vmax: U.rand(vt.v[0], vt.v[1]), slot, x: L.x + (type === 'scooter' ? U.rand(-0.7, 0.7) : 0), busStop: type === 'bus' && L.dir < 0 && L.curb ? 0 : -1 };
+      return { li, type, vt, col: C(vt.cols[Math.floor(Math.random() * vt.cols.length)]), rider: vt.rider ? PP.look({ rider: true }) : null, z: L.dir > 0 ? ZF - vt.len : Z1 + vt.len, v: U.rand(vt.v[0], vt.v[1]), vmax: U.rand(vt.v[0], vt.v[1]), x: L.x + (type === 'scooter' ? U.rand(-0.7, 0.7) : 0), busStop: type === 'bus' && L.dir < 0 && L.curb ? 0 : -1 };
     }
 
     /** 給城鎮（town3d）用的掛勾：yieldAt(方向, 車頭 z) → 要在多遠之前停下來 */
@@ -329,8 +314,8 @@
       carRate = U.lerp(CAR[i], CAR[(i + 1) % 24], f) * (weekend ? 0.7 : 1);
       lampHeadM.color.copy(C('#6d7479')).lerp(C('#ffe2a8'), night);
       poolM.opacity = night * 0.55;
-      headM.color.copy(C('#8b8f8f')).lerp(C('#fff4d6'), 0.35 + night * 0.65);
-      tailM.color.copy(C('#6e1f1a')).lerp(C('#ff3b30'), 0.4 + night * 0.6);
+      headC.copy(C('#8b8f8f')).lerp(C('#fff4d6'), 0.35 + night * 0.65);
+      tailC.copy(C('#6e1f1a')).lerp(C('#ff3b30'), 0.4 + night * 0.6);
       for (const m of blockMats) m.emissiveIntensity = night * 1.1;
     }
 
@@ -361,7 +346,6 @@
         const p = peds[i];
         if (p.seg >= p.pts.length - 1) {
           if (p.stay > 0) { p.stay -= dt; continue; }
-          for (const im of [pPants, pBody, pHead]) setM(im, p.slot, 0, -50, 0, 0, 0, 0);
           pedFree.push(p.slot);
           peds.splice(i, 1);
           continue;
@@ -370,9 +354,12 @@
         const a = p.pts[p.seg], b = p.pts[p.seg + 1];
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 0.01;
         /* 行人燈閃爍時，還在斑馬線上的人加快腳步 */
-        p.d += p.v * dt * (p.seg === p.wait && ph.ped !== 'g' ? 1.6 : 1);
+        const step = p.v * dt * (p.seg === p.wait && ph.ped !== 'g' ? 1.6 : 1);
+        p.d += step;
+        p.gait += step * PP.strideK('walk', p.sc);
         if (p.d >= L) { p.d -= L; p.seg++; }
       }
+      people.begin(root.worldToLocal(camL.copy(api.camera.position)));
       for (const p of peds) {
         const s0 = Math.min(p.seg, p.pts.length - 2);
         const a = p.pts[s0], b = p.pts[s0 + 1];
@@ -380,19 +367,17 @@
         const k = p.seg >= p.pts.length - 1 ? 1 : Math.min(1, p.d / L);
         const x = a[0] + (b[0] - a[0]) * k, z = a[1] + (b[1] - a[1]) * k;
         const moving = !waiting(p, canWalk) && p.seg < p.pts.length - 1;
-        const bob = moving ? Math.abs(Math.sin(t * 7 + p.ph)) * 0.05 : 0;
         const y = (x > ROAD.x0 && x < ROAD.x1) ? 0.03 : 0.14;
         const ry = Math.atan2(b[0] - a[0], b[1] - a[1]);
-        for (const im of [pPants, pBody, pHead]) setM(im, p.slot, x, y + (im === pPants ? 0 : bob), z, 1, im === pPants && moving ? 1 - bob * 2 : 1, 1, ry);
+        people.add(x, y, z, ry, p.sc, p.look, PP.pose(moving ? 'walk' : 'stand', p.gait, t, p.ph));
       }
-      pPants.instanceMatrix.needsUpdate = pBody.instanceMatrix.needsUpdate = pHead.instanceMatrix.needsUpdate = true;
 
       /* 車輛：跟車、停紅燈、公車靠站 */
       LANES.forEach((Ln, li) => {
         laneAcc[li] += dt * carRate * (Ln.curb ? 0.45 : 0.32);
         const last = laneLast[li];
         const clear = !last || cars.indexOf(last) < 0 || (Ln.dir > 0 ? last.z - ZF : Z1 - last.z) > last.vt.len + 6;
-        if (laneAcc[li] >= 1 && clear && vFree.length) { laneAcc[li] = 0; const c = newCar(li); cars.push(c); laneLast[li] = c; }
+        if (laneAcc[li] >= 1 && clear && cars.length < MAXV) { laneAcc[li] = 0; const c = newCar(li); cars.push(c); laneLast[li] = c; }
         else if (laneAcc[li] > 1.5) laneAcc[li] = 1.5;
       });
       const byLane = LANES.map(() => []);
@@ -435,34 +420,18 @@
       }
       for (let i = cars.length - 1; i >= 0; i--) {
         const c = cars[i], dir = LANES[c.li].dir;
-        if ((dir > 0 && c.z > Z1 + c.vt.len) || (dir < 0 && c.z < ZF - c.vt.len)) { vFree.push(c.slot); cars.splice(i, 1); }
+        if ((dir > 0 && c.z > Z1 + c.vt.len) || (dir < 0 && c.z < ZF - c.vt.len)) cars.splice(i, 1);
       }
+      traffic.begin(camL);
       for (const c of cars) {
-        const dir = LANES[c.li].dir, vt = c.vt;
+        const dir = LANES[c.li].dir, ry = dir > 0 ? 0 : Math.PI;
         /* 剖面切在 z = 11，超出的部分不畫 */
-        const vis = c.z - vt.len / 2 < Z1 && c.z + vt.len / 2 > ZF;
-        const s = vis ? 1 : 0;
-        const sc = c.slot;
-        setM(vBody, sc, c.x, 0.35 + vt.h / 2 + (vt.rider ? 0 : 0.1), c.z, vt.w * s, vt.h * s, vt.len * s);
-        setM(vUnder, sc, c.x, 0.3, c.z, vt.w * 0.9 * s, vt.rider ? 0.5 * s : 0.45 * s, vt.len * 0.84 * s);
-        setM(vCab, sc, c.x, 0.45 + vt.h + vt.cab / 2, c.z - dir * vt.len * (vt.type === 'bus' ? 0 : 0.06), vt.w * 0.92 * s * (vt.cab ? 1 : 0), vt.cab * s, vt.len * vt.cabLen * s);
-        const fz = c.z + dir * (vt.len / 2 + 0.02), bz = c.z - dir * (vt.len / 2 + 0.02);
-        const lw = vt.rider ? 0 : vt.w / 2 - 0.25;
-        setM(vHead, sc * 2, c.x - lw, 0.62, fz, 0.32 * s, 0.14 * s, 0.05 * s);
-        setM(vHead, sc * 2 + 1, c.x + lw, 0.62, fz, (vt.rider ? 0 : 0.32) * s, 0.14 * s, 0.05 * s);
-        setM(vTail, sc * 2, c.x - lw, 0.7, bz, 0.26 * s, 0.12 * s, 0.05 * s);
-        setM(vTail, sc * 2 + 1, c.x + lw, 0.7, bz, (vt.rider ? 0 : 0.26) * s, 0.12 * s, 0.05 * s);
-        if (vt.rider) { setM(rBody, sc, c.x, 0.2, c.z - dir * 0.15, s, 0.85 * s, s); setM(rHead, sc, c.x, 0.2, c.z - dir * 0.15, s, 0.85 * s, s); }
-        else { setM(rBody, sc, 0, -50, 0, 0, 0, 0); setM(rHead, sc, 0, -50, 0, 0, 0, 0); }
+        if (c.z - c.vt.len / 2 >= Z1 || c.z + c.vt.len / 2 <= ZF) continue;
+        traffic.add(c.vt.kind, c.x, 0.03, c.z, ry, c.col, c.z * dir);
+        if (c.rider) people.rider(c.x, 0.03, c.z, ry, c.rider, t);
       }
-      /* 空的車位藏起來 */
-      const used = new Set(cars.map((c) => c.slot));
-      for (let sc = 0; sc < MAXV; sc++) {
-        if (used.has(sc)) continue;
-        for (const im of [vBody, vUnder, vCab, rBody, rHead]) setM(im, sc, 0, -50, 0, 0, 0, 0);
-        for (const im of [vHead, vTail]) { setM(im, sc * 2, 0, -50, 0, 0, 0, 0); setM(im, sc * 2 + 1, 0, -50, 0, 0, 0, 0); }
-      }
-      for (const im of [vBody, vUnder, vCab, vHead, vTail, rBody, rHead]) im.instanceMatrix.needsUpdate = true;
+      traffic.end();
+      people.end();
     }
 
     /* 除錯用：在主控台可以從場景找到街景的狀態 */

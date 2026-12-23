@@ -5,3 +5,8 @@ desktop.ini
 
 # Claude Code 本機設定（個人權限設定不上傳）
 .claude/settings.local.json
+
+# Blender 產物（用 tools/blender/build.py 可以重新產生）
+tools/blender/*.blend
+tools/blender/*.blend1
+__pycache__/
