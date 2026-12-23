@@ -70,7 +70,7 @@
   /* 頭上冒出來的小圖示（聊天、下課、打球、逛夜市…） */
   const EMO = ['☕', '🐶', '⚽', '🍜', '📱', '🌧️', '😂', '❤️', '🎵', '🛒', '📶', '💡', '🍖', '🏀', '🍢', '🌸', '📚', '🙏'];
   const TALK = [0, 1, 3, 4, 5, 6, 7, 8, 10, 11, 15, 16];
-  const NM_FOOD = ['雞排', '珍珠奶茶', '蚵仔煎', '臭豆腐', '烤玉米', '刈包', '地瓜球', '滷味', '大腸包小腸', '鹽酥雞', '豆花', '烤魷魚', '炒米粉', '甘蔗汁', '車輪餅', '彈珠台'];
+  const NM_FOOD = ['雞排', '珍珠奶茶', '蚵仔煎', '臭豆腐', '烤玉米', '刈包', '地瓜球', '滷味', '大腸包小腸', '鹽酥雞', '豆花', '烤魷魚', '炒米粉', '甘蔗汁', '車輪餅', '射氣球'];
   const SHOPS = ['轉角咖啡', '好鄰居便利商店', '麵包工坊', '花店', '書店', '拉麵屋', '藥局', '洗衣店', '眼鏡行', '早餐店', '手搖飲', '文具行', '電器行', '髮廊', '牙醫診所', '水果行'];
 
   M3.town = (api, ctx) => {
@@ -535,13 +535,6 @@
       g.fillStyle = '#cfc8bd'; g.fillRect(3, h - 9, w - 6, 2.5); for (let x = 4; x < w - 3; x += 3) g.fillRect(x, h - 12, 0.8, 4);
       g.fillStyle = '#b9b0a4'; g.fillRect(0, h - 3, w, 3);
     });
-    const schoolFac = facade(4, 3.6, 4, 3, '#efe6d2', (g, w, h, lit) => {
-      if (lit) { g.fillStyle = lit; g.fillRect(3, 6, w - 6, 14); return; }
-      g.fillStyle = '#4d6272'; g.fillRect(3, 6, w - 6, 14);
-      g.fillStyle = '#f7f3ea'; g.fillRect(w / 2 - 0.6, 6, 1.2, 14); g.fillRect(3, 12.5, w - 6, 1);
-      g.fillStyle = '#c0643c'; g.fillRect(0, 22, w, 4);
-    });
-
     /* ---------- 集合住宅（新曜社區）：三棟公寓、頂樓水塔、中庭籃球場、遊戲場、停車場 ---------- */
     const P_APTS = { kind: 'place', id: 'apts' };
     const courtDraw = (g, x, y, w, h) => {
@@ -600,40 +593,12 @@
     const TX = -113.5;
     const mktG = new T.Group();
     root.add(mktG);
-    const lanternM = keep(new T.MeshStandardMaterial({ color: K.col('#c0392b'), emissive: K.col('#ff5a3c'), emissiveIntensity: 0.2, roughness: 0.6 }));
+    const stalls = [];
     {
       pave(-143, -84, -75, BZ1);
-      const plat = add(K.box(26, 0.8, 18, std('#a8a39a')), P_TEMPLE); plat.position.set(TX, 0.54, -63.5);
-      const hall = add(K.box(18, 4.8, 11, std('#a33a2f', { roughness: 0.7 })), P_TEMPLE); hall.position.set(TX, 0.94 + 2.4, -64);
-      const roofM = std('#d08a2e', { roughness: 0.55, metalness: 0.1 });
-      const r1 = add(new T.Mesh(hipG, roofM), P_TEMPLE); r1.scale.set(24, 1.8, 15); r1.position.set(TX, 5.74, -64);
-      const r2 = add(new T.Mesh(hipG, roofM), P_TEMPLE); r2.scale.set(14, 2.6, 8); r2.position.set(TX, 7.2, -64);
-      for (const s of [-1, 1]) { const o = add(new T.Mesh(coneG, std('#3f8a5a'))); o.scale.set(0.35, 1.6, 0.35); o.rotation.z = s * 0.7; o.position.set(TX + s * 3.6, 10.1, -64); }
-      for (const x of [-8, -4.8, -1.6, 1.6, 4.8, 8]) put('pillar', TX + x, 0.94 + 2.3, -57.4, 0.28, 4.6, 0.28, 0, '#b8322a');
-      const dr = add(K.box(4, 3.4, 0.12, std('#6b2a22'))); dr.position.set(TX, 0.94 + 1.7, -58.45);
-      for (let k = 0; k < 8; k++) { const l = add(new T.Mesh(icoG, lanternM)); l.scale.set(0.34, 0.42, 0.34); l.position.set(TX - 10.5 + k * 3, 5.3, -56.9); }
-      const burner = add(new T.Mesh(cylG, std('#8a6a3a', { metalness: 0.5, roughness: 0.4 })), P_TEMPLE); burner.scale.set(0.9, 1.2, 0.9); burner.position.set(TX, 0.14 + 0.6, -50);
-      const bt = add(new T.Mesh(coneG, std('#8a6a3a', { metalness: 0.5, roughness: 0.4 }))); bt.scale.set(1.1, 0.8, 1.1); bt.position.set(TX, 0.14 + 1.6, -50);
-      /* 攤位：面向中間的走道 */
-      const foods = atlas(NM_FOOD, 256, 64, 4, (g, s, w, h, i) => {
-        g.fillStyle = ['#c0392b', '#f2c14e', '#2f5d8a', '#2f9e6f', '#e67e22', '#8e44ad', '#d35400', '#16a085'][i % 8]; g.fillRect(0, 0, w, h);
-        g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(0, 0, w, 6);
-        label(g, s, w / 2, h / 2 + 2, s.length > 4 ? 30 : 38, i % 8 === 1 ? '#3a2a10' : '#ffffff', 900);
-      });
-      const signs = [];
+      /* 廟和攤位的模型在 landmarks3d.js；這裡只決定位置。攤位面向中間的走道，西側那排空一格當入口 */
       let k = 0;
-      for (const s of [-1, 1]) for (let z = -44; z < 7; z += 3.4) {
-        const sx = TX + s * 5;
-        put('counter', sx, 0.14 + 0.5, z, 1.6, 1.0, 2.8, 0, R() < 0.5 ? '#c9ced2' : '#e0d6c2');
-        put('canopy', sx, 2.6, z, 2.7, 0.12, 3.2, 0, pickR(['#d8443a', '#f2c14e', '#3a7bd5', '#2f9e6f', '#f08a3a', '#f4f4f0', '#c2410c', '#7c3aed']));
-        put('bulb', sx - s * 0.8, 2.35, z, 0.12, 0.12, 0.12);
-        for (const dz of [-1.45, 1.45]) put('stallPole', sx - s * 1.25, 1.3, z + dz, 0.06, 2.4, 0.06, 0, '#5d666d');
-        signs.push({ x: sx - s * 1.38, y: 3.0, z, w: 2.9, h: 0.72, ry: -s * Math.PI / 2, uv: foods.uv(k % NM_FOOD.length) });
-        k++;
-      }
-      const sm = signMesh(signs, keep(new T.MeshStandardMaterial({ map: foods.tex, roughness: 0.6, emissive: K.col('#ffffff'), emissiveMap: foods.tex, emissiveIntensity: 0 })), P_NM);
-      root.remove(sm); mktG.add(sm);
-      mktG.userData.signM = sm.material;
+      for (const s of [-1, 1]) for (let i = 0; i < 16; i++) if (s > 0 || i !== 7) stalls.push({ x: TX + s * 5, y: 0.14, z: -44 + i * 3.4, ry: -s * Math.PI / 2, food: NM_FOOD[(k++ + (s > 0 ? 6 : 0)) % NM_FOOD.length], flip: R() < 0.5, color: pickR(['#d8443a', '#f2b632', '#3a7bd5', '#2f9e6f', '#f08a3a', '#c2410c', '#7c3aed', '#e0559a']) });
       /* 走道上方一串串的燈泡 */
       for (let z = -42; z < 6; z += 6.8) for (let j = 0; j <= 12; j++) { const u = j / 12; put('string', TX - 5.6 + u * 11.2, 3.7 - Math.sin(Math.PI * u) * 0.6, z, 0.1, 0.1, 0.1); }
       for (const [x, z] of [[-140, -60], [-140, -40], [-140, -20], [-140, 0], [-87, -60], [-87, -40], [-87, -20], [-87, 0], [-128, -70], [-99, -70]]) tree(x, z, rr(0.9, 1.15), 'r');
@@ -681,8 +646,6 @@
     /* ---------- 新曜國小：教室大樓、操場跑道、圍牆與校門 ---------- */
     const P_SCHOOL = { kind: 'place', id: 'school' };
     {
-      bldg(schoolFac, -27, 41, -137, -126, 11, '#8f969b', '#ffffff', P_SCHOOL);
-      bldg(schoolFac, 30, 41, -126, -102, 11, '#8f969b', '#ffffff', P_SCHOOL);
       const fieldT = canvasTex(530, 310, (g) => {
         g.fillStyle = '#4f8a46'; g.fillRect(0, 0, 530, 310);
         g.strokeStyle = '#b5523b'; g.lineWidth = 34; rrect(g, 30, 30, 470, 250, 125); g.stroke();
@@ -700,14 +663,11 @@
         put('goal', x, Y0 + 1.1, -107.5 + 3.6, 0.12, 2.2, 0.12, 0, '#f4f4f0');
         put('goal', x, Y0 + 2.2, -107.5, 0.12, 0.12, 7.3, 0, '#f4f4f0');
       }
-      for (let x = -29; x < 43; x += 3) if (x < 33 || x >= 40) put('schoolWall', x + 1.5, Y0 + 0.65, -89.3, 3, 1.3, 0.3, 0, '#d9cfc0');
-      for (const x of [33.5, 40]) put('schoolWall', x, Y0 + 1.2, -89.3, 0.8, 2.4, 0.8, 0, '#c0643c');
+      for (let x = -29; x < 43; x += 3) if (x < 27 || x >= 40) put('schoolWall', x + 1.5, Y0 + 0.65, -89.3, 3, 1.3, 0.3, 0, '#d9cfc0');
       put('flagPole', -20, Y0 + 4.5, -124, 0.08, 9, 0.08, 0, '#d9d4c7');
       put('flag', -19.1, Y0 + 8.4, -124, 1.8, 1.1, 0.03, 0, '#2f6fb3');
       for (let x = -25; x < 30; x += 7) tree(x, -91.5, rr(0.9, 1.1), 'r');
       for (const z of [-118, -110, -100]) tree(-27.5, z);
-      put('door', 35.5, Y0 + 1.2, -101.92, 2.6, 2.4, 0.12, 0, '#4d6272');
-      put('door', 0, Y0 + 1.2, -125.92, 3, 2.4, 0.12, 0, '#4d6272');
       lamps.push([-27, -96, 1, 0], [-27, -116, 1, 0]);
     }
 
@@ -764,11 +724,8 @@
       for (let k = 0; k < 40; k++) { const a = k / 40 * Math.PI * 2; ringPath.push([LK.x + Math.cos(a) * (LK.rx + 6) * 0.93, LK.z + Math.sin(a) * (LK.rz + 6) * 0.93]); }
       put('deck', -112, Y0 + 0.28, -164, 2.2, 0.14, 7.2, 0, '#8a6a4e');
       for (const z of [-161, -164, -167]) for (const s of [-1, 1]) put('pole', -112 + s * 1.05, Y0 + 0.1, z, 0.1, 0.6, 0.1, 0, '#5a4636');
-      /* 涼亭 */
+      /* 涼亭（模型在 landmarks3d.js） */
       const gz = { x: -58, z: -175 };
-      put('gazeboBase', gz.x, Y0 + 0.15, gz.z, 3, 0.3, 3, 0, '#b9b4aa');
-      for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; put('pillar', gz.x + Math.cos(a) * 2.5, Y0 + 1.6, gz.z + Math.sin(a) * 2.5, 0.12, 2.9, 0.12, 0, '#f4f4f0'); }
-      const gr = add(new T.Mesh(keep(new T.ConeGeometry(1, 1, 6)), std('#3f6f48')), P_LAKE); gr.scale.set(3.6, 1.8, 3.6); gr.position.set(gz.x, Y0 + 3.9, gz.z);
       for (let k = 0; k < 34; k++) {
         const a = R() * Math.PI * 2, d = rr(1.22, 1.45);
         const x = LK.x + Math.cos(a) * (LK.rx + 6) * d, z = LK.z + Math.sin(a) * (LK.rz + 6) * d;
@@ -914,13 +871,9 @@
     build('hoopBoard', unit, matW);
     build('play', unit, matS);
     build('pillar', cylG, matW);
-    build('counter', unit, matW);
-    const canopyIM = build('canopy', unit, matW, P_NM);
     const bulbM = basic('#6d6250');
-    const bulbIM = build('bulb', icoG, bulbM);
-    build('stallPole', unit, matW);
     const stringIM = build('string', icoG, bulbM);
-    for (const o of [canopyIM, bulbIM, stringIM]) { if (o) { root.remove(o); mktG.add(o); } }
+    if (stringIM) { root.remove(stringIM); mktG.add(stringIM); }
     build('cart', unit, matS);
     build('pylon', unit, matW);
     build('goal', unit, matW);
@@ -928,7 +881,6 @@
     build('flagPole', cylG, matS);
     build('flag', unit, matW);
     build('deck', unit, matW);
-    build('gazeboBase', keep(new T.CylinderGeometry(1, 1, 1, 6)), matW);
     const shopGlassM = basic('#ffffff');
     const shopIM = build('shopGlass', unit, shopGlassM);
     if (shopIM) for (let i = 0; i < I.shopGlass.length; i++) shopIM.setColorAt(i, CC('#5d7486'));
@@ -950,6 +902,11 @@
     build('lampPool', planeH, poolGlowM);
     const porchGlowM = keep(new T.MeshBasicMaterial({ map: glowT, transparent: true, depthWrite: false, opacity: 0, blending: T.AdditiveBlending }));
     build('glow', planeH, porchGlowM);
+    /* 夜市走道與廟埕的地上映著燈光 */
+    const mktPoolM = keep(new T.MeshBasicMaterial({ map: glowT, transparent: true, depthWrite: false, opacity: 0, blending: T.AdditiveBlending }));
+    for (let z = -41; z < 6; z += 6) put('mktPool', TX, 0.2, z, 13, 1, 10);
+    const poolIM = build('mktPool', planeH, mktPoolM);
+    root.remove(poolIM); mktG.add(poolIM);
     /* 長椅 */
     for (const [x, z, ry] of benches) {
       put('bench', x, Y0 + 0.45, z, 1.8, 0.08, 0.5, ry, '#8a6a4e');
@@ -1022,10 +979,10 @@
     const epHouse = (h) => ({ out: [h.door, [h.x, h.swZ]], L: h.sw, a: h.x });
     const epPlace = (L, a, inner) => ({ out: inner.slice().reverse().concat([ptOn(L, a)]), L, a });
     const PL = {
-      school: () => epPlace(lineAt(true, -87.5, 37), 37, [[37, -90.5], [37, -101.4]]),
+      school: () => epPlace(lineAt(true, -87.5, 37), 37, [[36.6, -90.5], [36.6, -101.4]]),
       super: () => epPlace(lineAt(false, 144.5, -30), -30, [[141, -30], [116, -40.5], [115, -43.9]]),
       lake: () => epPlace(lineAt(true, -149.5, -97), -97, [[-97, -152.5], [-97, -157.4]]),
-      market: () => (R() < 0.5 ? epPlace(lineAt(false, -144.5, -20), -20, [[-141, -20], [-116, -20]]) : epPlace(lineAt(true, -76.5, TX), TX, [[TX, -73], [TX, -46]])),
+      market: () => (R() < 0.5 ? epPlace(lineAt(false, -144.5, -20.2), -20.2, [[-141, -20.2], [-116, -20.2]]) : epPlace(lineAt(true, -76.5, TX - 17), TX - 17, [[TX - 17, -73], [TX - 17, -49.5], [TX - 3, -46.5]])),   /* 從北邊來的人繞過廟的西側 */
       apts: () => (R() < 0.5 ? epPlace(lineAt(false, -155.5, -40), -40, [[-158.5, -40], [-173.8, -40]]) : epPlace(lineAt(true, -76.5, -222), -222, [[-222, -73.5], [-222, -70.1]])),
       sports: () => epPlace(lineAt(true, -211.5, 24), 24, [[24, -214.5], [24, -227.5]]),
       green: () => { const x = pickR([-200, -100, 10, 100, 200]) + rr(-6, 6); return epPlace(lineAt(true, -273.5, x), x, [[x, -276.5], [x, -282.5]]); },
@@ -1045,10 +1002,10 @@
       return null;
     };
 
-    /* ---------- 人（模型、動作都在 actors3d.js；MAXT 是居民上限，另外留位置給機車騎士） ---------- */
-    const MAXT = 260, MAXL = 44;
+    /* ---------- 人（模型、動作都在 actors3d.js；MAXT 是居民上限，另外留位置給機車騎士、夜市攤位的老闆） ---------- */
+    const MAXT = 260, MAXL = 44, MAXN = stalls.length;
     const hs = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
-    const people = keep(M3.people(T, MAXT + MAXL, { camera: api.camera })), PP = M3.people;
+    const people = keep(M3.people(T, MAXT + MAXL + MAXN, { camera: api.camera })), PP = M3.people;
     root.add(people.obj);
     const agents = [], free = [];
     for (let i = MAXT - 1; i >= 0; i--) free.push(i);
@@ -1222,8 +1179,8 @@
         }
       },
       recess() {
-        const x = U.rand(-18, 26), door = [x < 4 ? 0 : 35.5, x < 4 ? -125.6 : -101.6];
-        spawn('recess', [go([door, [x, -118]], 2.2, 'run'), wander([-23, 25, -121, -94], U.rand(18, 40), U.rand(2.0, 2.8), 'run', { idle: 'stand', emo: 2 }), go([[x, -118], door], 2.0, 'run')], { kid: true, lo: 0 });
+        const x = U.rand(-18, 26), way = x < 4 ? [[0, -125.5]] : [[35.7, -101.6], [35.7, -99.3], [28.6, -98.8]];   /* 東棟的小孩繞過校舍轉角 */
+        spawn('recess', [go(way.concat([[x, -118]]), 2.2, 'run'), wander([-23, 25, -121, -94], U.rand(18, 40), U.rand(2.0, 2.8), 'run', { idle: 'stand', emo: 2 }), go([[x, -118]].concat(way.slice().reverse()), 2.0, 'run')], { kid: true, lo: 0 });
       },
       toSchool() {
         const h = rndHouse(), pts = trip(epHouse(h), PL.school());
@@ -1266,12 +1223,13 @@
         spawn('shop', [go(Math.random() < 0.5 ? pts : pts.slice().reverse())], { lo: U.rand(-0.8, 0.8) });
       },
       nm() {
-        const ent = PL.market(), from = Math.random() < 0.6 ? epHouse(rndHouse()) : PL.apts();
+        const ent = PL.market(), r = Math.random(), from = r < 0.55 ? epHouse(nearHouse(TX, -90)) : r < 0.7 ? epHouse(rndHouse()) : PL.apts();   /* 多半是附近的人，逛久一點，夜市才熱鬧 */
         const inP = trip(from, ent);
         if (!inP) return;
         const pray = Math.random() < 0.15;
-        const steps = [go(inP), wander([TX - 2.4, TX + 2.4, -44, 5], U.rand(20, 45), U.rand(0.8, 1.1), 'walk', { idle: 'stand', p0: 1.5, p1: 5, emo: 14 })];
-        if (pray) steps.push(go([[TX, -46], [TX, -51.5]], 1.0), stay(5, 'bend', { ry: Math.PI, emo: [17] }), go([[TX, -51.5], [TX, -46]], 1.0));
+        const steps = [go(inP), wander([TX - 2.6, TX + 2.6, -44, 7], U.rand(100, 260), U.rand(0.8, 1.1), 'walk', { idle: 'stand', p0: 1.5, p1: 5, emo: 14 })];
+        const px = TX + U.rand(-0.9, 0.9);   /* 站在香爐前面拜 */
+        if (pray) steps.push(go([[TX, -45], [px, -47.9]], 1.0), stay(5, 'bend', { ry: Math.PI, emo: [17] }), go([[px, -47.9], [TX, -45]], 1.0));
         const outP = trip(ent, from);
         if (!outP) return;
         steps.push(go([[TX, -30], ent.out[0]].concat(outP.slice(1))));
@@ -1361,13 +1319,12 @@
       porchGlowM.opacity = night * 0.32;
       const late = hour >= 0.5 && hour < 5.5 ? 0.3 : 1;
       for (const m of aptFac.mats) m.emissiveIntensity = night * 0.95 * late;
-      for (const m of schoolFac.mats) m.emissiveIntensity = !weekend && between(hour, 6.5, 18.5) ? night * 0.6 : 0;
       superSignM.emissiveIntensity = superOpen ? 0.25 + night * 1.2 : 0;
       superFrontM.emissiveIntensity = superOpen ? night * 0.9 : 0;
-      lanternM.emissiveIntensity = 0.2 + night * 2.2;
+      if (land) land.sync({ hour, night, class: !weekend && between(hour, 6.5, 18.5) });
       mktG.visible = mktOpen;
       bulbM.color.copy(K.col('#6d6250')).lerp(K.col('#ffe4a0'), Math.max(0.35, night));
-      if (mktG.userData.signM) mktG.userData.signM.emissiveIntensity = night * 0.7;
+      mktPoolM.opacity = night * 0.42;
       const shopOpen = between(hour, 8, 22.5);
       if (shopIM) {
         tc.copy(K.col('#5d7486')).lerp(shopOpen ? K.col('#ffe7b8') : K.col('#1b2530'), night);
@@ -1756,6 +1713,7 @@
         people.add(x, y, z, a.ry, s, a.look, PP.pose(a.pose, a.gait, t, a.ph));
         if (a.bub) { a.bub.left -= dt; if (a.bub.left <= 0) dropBubble(a); else { a.bub.s.visible = true; a.bub.s.position.set(x, y + 2.4 * s, z); } }
       }
+      if (land && mktOpen) for (const v of land.vendors) people.add(v.x, v.y, v.z, v.ry, 1.1, v.look, PP.pose(v.pose, 0, t, v.ph));
       /* 狗 */
       const dogDay = between(hour, 7, 20);
       for (let i = dogs.length - 1; i >= 0; i--) {
@@ -1810,13 +1768,39 @@
     const duckB = dyn(unit, whiteM(), ducks.length, (i) => (i % 3 ? '#f4f4f0' : '#8a6a4e'));
     const duckH = dyn(unit, whiteM(), ducks.length, (i) => (i % 3 ? '#f4f4f0' : '#2f6b4a'));
 
+    /* ---------- 地標：福安宮、涼亭、夜市攤位、國小（模型檔在背景載入，載好才出現） ---------- */
+    let land = null, gone = false;
+    M3.asset(M3.LAND_ASSET).then(() => {
+      if (gone) return;
+      land = M3.landmarks({
+        T, keep, canvasTex, label, stalls, mkt: mktG,
+        add: (o, pick, parent) => { add(o, pick); if (parent) parent.add(o); return o; },
+        at: { temple: [TX, 0.14, -64], gazebo: [-58, Y0, -175], school: [7, Y0, -113] },
+        picks: { temple: P_TEMPLE, lake: P_LAKE, nm: P_NM, school: P_SCHOOL },
+        /* 攤位的招牌：全部的字畫在同一張圖上，合成一個網格 */
+        sign(list) {
+          const foods = atlas(NM_FOOD, 256, 64, 4, (g, s, w, h, i) => {
+            g.fillStyle = ['#c0392b', '#f2c14e', '#2f5d8a', '#2f9e6f', '#e67e22', '#8e44ad', '#d35400', '#16a085'][i % 8]; g.fillRect(0, 0, w, h);
+            g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(0, 0, w, 6);
+            label(g, s, w / 2, h / 2 + 2, s.length > 4 ? 30 : 38, i % 8 === 1 ? '#3a2a10' : '#ffffff', 900);
+          });
+          for (const s of list) s.uv = foods.uv(NM_FOOD.indexOf(s.food));
+          const m = signMesh(list, keep(new T.MeshStandardMaterial({ map: foods.tex, roughness: 0.6, emissive: K.col('#ffffff'), emissiveMap: foods.tex, emissiveIntensity: 0 })));
+          mktG.add(m);
+          return m.material;
+        },
+      });
+      land.vendors.forEach((v, i) => { v.look = PP.look({ rnd: PP.seeded(900 + i), style: i % 3 ? 'hat' : undefined }); });
+      land.sync({ hour, night, class: !weekend && between(hour, 6.5, 18.5) });
+    }).catch((e) => console.warn('地標模型沒有載入：' + e.message));
+
     /* ---------- 點選：房子與地點的資訊卡 ---------- */
     const proxy = add(new T.Mesh(unit, keep(new T.MeshBasicMaterial({ visible: false }))));
     proxy.visible = false;
     const houseOf = (p) => { const m = pickMap[p.map]; return m && p.inst !== undefined ? houses[m[p.inst]] : null; };
     const AREA = {
-      apts: [BX0, -157, -75, BZ1, 30], temple: [-126.5, -100.5, -72.5, -48, 10], nightmkt: [-120, -107, -46, 8, 4],
-      super: [92, 143, -72, 8, 9], school: [-29, 43, -137, -89, 11], lake: [-143, -51, -199, -151, 4], sports: [-29, 43, -261, -213, 5],
+      apts: [BX0, -157, -75, BZ1, 30], temple: [-126.7, -100.3, -72.8, -48.8, 14.4], nightmkt: [-120, -107, -46, 8, 4],
+      super: [92, 143, -72, 8, 9], school: [-29, 43, -137, -89, 17.5], lake: [-143, -51, -199, -151, 6.8], sports: [-29, 43, -261, -213, 5],
     };
     function doing(h) {
       const hh = hour < 4 ? hour + 24 : hour;
@@ -1851,8 +1835,8 @@
         const PARK = [-141, -53, -200, -150], COURTS = [-28, 2, -260, -225], POOL = [8, 37, -247, -232], APT_COURT = [-237, -209, -47, -32];
         switch (p.id) {
           case 'apts': return ['新曜社區（集合住宅）', '3 棟 · 共 236 戶 · 頂樓都有水塔', `中庭籃球場 · 遊戲場${n(['hoops'], APT_COURT) ? ` · ${n(['hoops'], APT_COURT)} 人在打球` : ''}`];
-          case 'temple': return ['福安宮（土地公廟）', '社區的信仰中心，夜市就在廟口', night > 0.3 ? '晚上屋簷下的燈籠都點亮了' : ''];
-          case 'nightmkt': return ['廟口夜市', mktOpen ? `營業中（${weekend ? '16' : '17'}:00 – 24:00）· ${n(['nm'])} 人在逛` : '白天休息，傍晚五點開市', '雞排、珍奶、蚵仔煎、臭豆腐… 共 30 攤'];
+          case 'temple': return ['福安宮（土地公廟）', '社區的信仰中心，夜市就在廟口', '兩端翹起分岔的屋脊叫「燕尾脊」，上面是雙龍搶珠；門口一對龍柱', night > 0.3 ? '晚上屋簷下的燈籠都點亮了' : ''];
+          case 'nightmkt': return ['廟口夜市', mktOpen ? `營業中（${weekend ? '16' : '17'}:00 – 24:00）· ${n(['nm'], AREA.nightmkt)} 人在逛` : '白天休息，傍晚五點開市', `雞排、珍奶、蚵仔煎、臭豆腐… 共 ${stalls.length} 攤`];
           case 'super': return ['好鄰居超市', superOpen ? '營業中（08:00 – 23:00）' : '打烊了（08:00 開門）', `停車場 ${superStalls.filter((s) => s.on).length} / ${superStalls.length} 格`, n(['shop']) ? `${n(['shop'])} 位客人進出中` : ''];
           case 'school': {
             const st = weekend ? '假日，校園開放給社區運動' : between(hour, 10, 10.6) || between(hour, 12, 13.3) ? '下課時間，操場好熱鬧' : between(hour, 7.5, 16) ? '上課中' : between(hour, 16, 17) ? '放學了' : '放學後，校園很安靜';
@@ -1900,6 +1884,7 @@
       obj: root, sync, tick, info, owns, selBox, focusObj, board: boardBox, pan: panBox,
       stats: () => ({ houses: houses.length, people: agents.length, cars: cars.length, dogs: dogs.length, kinds: Object.assign({}, kindCount), tgt }),
       dispose() {
+        gone = true;
         if (city && city.ext) city.ext.yieldAt = null;
         for (const x of own) if (x && x.dispose) x.dispose();
       },

@@ -54,8 +54,10 @@ def collection(name):
     return c
 
 
-def obj_from_bm(bm, name, coll, mats, bone=0, style=0, angle=40):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+def obj_from_bm(bm, name, coll, mats, bone=0, style=0, angle=40, recalc=True):
+    """recalc=False：不是封閉的面（屋頂、窗戶），朝哪一面由呼叫的人自己決定"""
+    if recalc:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -158,7 +160,7 @@ def occluder(parts, ground=True):
         fs += [tuple(k + p['lv'][l] for l in t[0]) for t in p['tris']]
     if ground:
         k = len(vs)
-        vs += [Vector((-9, -9, 0)), Vector((9, -9, 0)), Vector((9, 9, 0)), Vector((-9, 9, 0))]
+        vs += [Vector((-60, -60, 0)), Vector((60, -60, 0)), Vector((60, 60, 0)), Vector((-60, 60, 0))]
         fs += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
     return BVHTree.FromPolygons(vs, fs)
 
