@@ -222,7 +222,7 @@
 
   /** 離鏡頭這麼遠以內用完整模型，更遠用簡化版（畫面上只剩二、三十個像素高，看不出差別）；人再遠一倍換最精簡的版本 */
   const NEAR = 55;
-  const near = (cam, x, y, z) => !cam || (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z) < NEAR * NEAR;
+  const near = (cam, x, y, z, r) => !cam || (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z) < (r || NEAR) * (r || NEAR);
 
   /**
    * 一池子的人：每幀 begin(鏡頭位置) → add() × N → end()
@@ -320,8 +320,9 @@
    * 一池子的車：每幀 begin(鏡頭位置) → add() × N → end()。
    * kinds：sedan 轎車、taxi 計程車、suv 休旅車、van 廂型車、bus 公車、scooter 機車。
    * 近的車用完整模型，四個輪子另外畫（會轉）；遠的車用簡化版，輪子直接做在車身上。
+   * near：多近才用完整模型；pick：車種 → 點選資料（不給就不能點）
    */
-  M3.vehicles = (T, { kinds, max, glow }) => {
+  M3.vehicles = (T, { kinds, max, glow, near: far, pick }) => {
     /* r128 的材質不能同時給有 / 沒有 instanceColor 的網格用，所以輪子另開一份 */
     const m = carMaterial(glow), wm = carMaterial(null), obj = new T.Group(), geos = [], pools = [];
     const pool = (d, mat, n, colored) => {
@@ -331,37 +332,61 @@
       im.frustumCulled = false; im.raycast = noop; im.count = 0; im.visible = false;
       if (colored) { im.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); im.instanceColor.setUsage(T.DynamicDrawUsage); }
       obj.add(im);
-      const L = { im, n: 0 };
+      const L = { im, n: 0, id: [] };
       pools.push(L);
       return L;
+    };
+    /* 點選用每台車的外框判斷，不必逐一檢查三角面 */
+    const m4 = pick && new T.Matrix4(), inv = pick && new T.Matrix4(), ray = pick && new T.Ray(), hitP = pick && new T.Vector3();
+    const pickable = (L, kind) => {
+      L.im.geometry.computeBoundingBox();
+      L.im.userData.pick = pick(kind); L.im.userData.pickPoint = true;
+      L.im.raycast = (rc, hits) => {
+        for (let i = 0; i < L.n; i++) {
+          L.im.getMatrixAt(i, m4); m4.premultiply(L.im.matrixWorld); inv.copy(m4).invert();
+          if (!ray.copy(rc.ray).applyMatrix4(inv).intersectBox(L.im.geometry.boundingBox, hitP)) continue;
+          const point = hitP.clone().applyMatrix4(m4), distance = rc.ray.origin.distanceTo(point);
+          if (distance >= rc.near && distance <= rc.far) hits.push({ distance, point, object: L.im, instanceId: L.id[i] });
+        }
+      };
     };
     const K = {};
     for (const k of kinds) {
       const base = k === 'taxi' ? 'sedan' : k, sign = k === 'taxi' ? [{ d: decode('taxiSign') }] : [];
       const body = (name) => (sign.length ? merge([{ d: decode(name) }, ...sign]) : decode(name));
       K[k] = { w: G.MODELS[base].wheels, hi: pool(body(base), m, max, true), lo: pool(body(base + 'Lo'), m, max, true) };
+      if (pick) { pickable(K[k].hi, k); pickable(K[k].lo, k); }
     }
     const wheel = pool(decode('wheel'), wm, max * 4, false), R0 = G.MODELS.wheel.r;
     let cam = null;
     return {
       obj,
       begin(c) { cam = c || null; for (const L of pools) L.n = 0; },
-      /** (x, y, z) = 車身中心的地面位置、ry = 車頭方向、col = THREE.Color、dist = 已經開了多遠（換算輪子轉角） */
-      add(kind, x, y, z, ry, col, dist) {
-        const V = K[kind], isHi = near(cam, x, y, z), L = isHi ? V.hi : V.lo;
+      /**
+       * (x, y, z) = 車身中心的地面位置、ry = 車頭方向、col = THREE.Color、dist = 已經開了多遠（換算輪子轉角）
+       * pitch = 車頭抬起的角度（上下坡用）、id = 點選時回傳的編號
+       */
+      add(kind, x, y, z, ry, col, dist, pitch, id) {
+        const V = K[kind], isHi = near(cam, x, y, z, far), L = isHi ? V.hi : V.lo;
         if (L.n >= max) return;
-        yaw(L.im, L.n, x, y, z, ry, 1);
+        /* 車身的三個方向：右手邊 (C, 0, -D)、往上 (ux, cp, uz)、車頭 (fx, sp, fz) */
+        const C = Math.cos(ry), D = Math.sin(ry), cp = pitch ? Math.cos(pitch) : 1, sp = pitch ? Math.sin(pitch) : 0;
+        const ux = -D * sp, uz = -C * sp, fx = D * cp, fz = C * cp;
+        const B = L.im.instanceMatrix.array, q = L.n * 16;
+        B[q] = C; B[q + 1] = 0; B[q + 2] = -D; B[q + 3] = 0; B[q + 4] = ux; B[q + 5] = cp; B[q + 6] = uz; B[q + 7] = 0;
+        B[q + 8] = fx; B[q + 9] = sp; B[q + 10] = fz; B[q + 11] = 0; B[q + 12] = x; B[q + 13] = y; B[q + 14] = z; B[q + 15] = 1;
+        L.id[L.n] = id;
         L.im.instanceColor.array.set([col.r, col.g, col.b], L.n++ * 3);
         if (!isHi) return;
         const [r, wk, wx, wz] = V.w, k = r / R0, M = wheel.im.instanceMatrix.array;
-        const C = Math.cos(ry), D = Math.sin(ry), a = (dist / r) % (Math.PI * 2), c = Math.cos(a) * k, d = Math.sin(a) * k;
+        const a = (dist / r) % (Math.PI * 2), c = Math.cos(a) * k, d = Math.sin(a) * k;
         for (let i = 0; i < 4; i++) {
           const sd = i & 1 ? -1 : 1, lx = sd * wx, lz = wz[i >> 1], o = wheel.n++ * 16;
-          /* 局部座標軸：X = 輪軸朝外、Y / Z = 轉了 a 角的輪面；再跟著車身轉 ry */
+          /* 局部座標軸：X = 輪軸朝外、Y / Z = 轉了 a 角的輪面；再跟著車身轉 */
           M[o] = C * sd * wk; M[o + 1] = 0; M[o + 2] = -D * sd * wk; M[o + 3] = 0;
-          M[o + 4] = D * d; M[o + 5] = c; M[o + 6] = C * d; M[o + 7] = 0;
-          M[o + 8] = D * c * sd; M[o + 9] = -d * sd; M[o + 10] = C * c * sd; M[o + 11] = 0;
-          M[o + 12] = x + C * lx + D * lz; M[o + 13] = y + r; M[o + 14] = z - D * lx + C * lz; M[o + 15] = 1;
+          M[o + 4] = ux * c + fx * d; M[o + 5] = cp * c + sp * d; M[o + 6] = uz * c + fz * d; M[o + 7] = 0;
+          M[o + 8] = (fx * c - ux * d) * sd; M[o + 9] = (sp * c - cp * d) * sd; M[o + 10] = (fz * c - uz * d) * sd; M[o + 11] = 0;
+          M[o + 12] = x + C * lx + ux * r + fx * lz; M[o + 13] = y + cp * r + sp * lz; M[o + 14] = z - D * lx + uz * r + fz * lz; M[o + 15] = 1;
         }
       },
       end() {
@@ -375,20 +400,20 @@
       dispose() { for (const g of geos) g.dispose(); m.dispose(); wm.dispose(); },
     };
   };
-  /** 停著不動的車（熄燈）：set() 給清單，lod(鏡頭位置) 只在有車換遠近版本時才重排 */
-  M3.parked = (T, max, kinds) => {
-    const V = M3.vehicles(T, { kinds, max });
+  /** 停著不動的車（熄燈）：set() 給清單，lod(鏡頭位置) 只在有車換遠近版本時才重排；opt：near、pick 同 M3.vehicles */
+  M3.parked = (T, max, kinds, opt) => {
+    const V = M3.vehicles(T, Object.assign({ kinds, max }, opt)), far = opt && opt.near;
     let list = [], sig = '';
     return {
       obj: V.obj,
-      /** items：[{kind, x, y, z, ry, col}] */
+      /** items：[{kind, x, y, z, ry, col, id}] */
       set(items) { list = items; sig = ''; },
       lod(cam) {
-        const s = 'L' + list.map((p) => (near(cam, p.x, p.y, p.z) ? 1 : 0)).join('');
+        const s = 'L' + list.map((p) => (near(cam, p.x, p.y, p.z, far) ? 1 : 0)).join('');
         if (s === sig) return;
         sig = s;
         V.begin(cam);
-        for (const p of list) V.add(p.kind, p.x, p.y, p.z, p.ry, p.col, 0);
+        for (const p of list) V.add(p.kind, p.x, p.y, p.z, p.ry, p.col, 0, 0, p.id);
         V.end();
       },
       dispose: V.dispose,

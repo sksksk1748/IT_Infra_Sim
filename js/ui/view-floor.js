@@ -418,13 +418,13 @@
     }
     ctx.fillStyle = tk.text3;
     ctx.font = `bold ${Math.max(8, cs * 1.1)}px ${tk.sans}`;
-    for (let x = 3; x <= 11; x += 4) { ctx.fillText('→', (x + 0.5) * cs, 2.5 * cs); ctx.fillText('←', (x + 0.5) * cs, 4.5 * cs); }
+    for (let x = 3; x <= 11; x += 4) { ctx.fillText('←', (x + 0.5) * cs, 2.5 * cs); ctx.fillText('→', (x + 0.5) * cs, 4.5 * cs); }
     for (const g of L.gates) {
       const gx = (g.x + 0.5) * cs, gy = (g.y + 0.5) * cs;
       ctx.strokeStyle = tk.warn; ctx.lineWidth = Math.max(2, cs * 0.28);
       ctx.beginPath(); ctx.moveTo(gx, gy - cs * 0.95); ctx.lineTo(gx, gy + cs * 0.95); ctx.stroke();
       ctx.fillStyle = tk.accent;
-      ctx.beginPath(); ctx.arc(gx + cs * 0.85, gy - cs * 0.85, Math.max(2, cs * 0.32), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(gx + cs * (g.lane === 'in' ? -0.85 : 0.85), 3.5 * cs, Math.max(2, cs * 0.32), 0, Math.PI * 2); ctx.fill();
     }
     if (cs >= 6) { ctx.fillStyle = tk.warn; ctx.font = `600 ${Math.max(8, cs * 0.8)}px ${tk.sans}`; ctx.fillText('柵欄機', (L.gates[0].x + 0.5) * cs, 0.5 * cs + 1); }
     ctx.restore();

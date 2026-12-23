@@ -281,23 +281,28 @@
       L.ev = [];
       paint(L, 1, 1, 13, 5, T.RAMP);
       L.rooms.push({ x0: 1, y0: 1, x1: 13, y1: 5, kind: T.RAMP, label: '車道（往地面）', ramp: true });
-      /* 柵欄機：上方車道進場、下方出場；各有一支車牌辨識攝影機 */
-      L.gates.push({ x: 14, y: 2, lane: 'in' }, { x: 14, y: 4, lane: 'out' });
+      /* 柵欄機：靠右行駛，下方車道進場、上方出場；各有一支車牌辨識攝影機 */
+      L.gates.push({ x: 14, y: 4, lane: 'in' }, { x: 14, y: 2, lane: 'out' });
       room(L, 1, 6, 8, 11, T.OFFICE, 5, '管理室', [[8, 8], [4, 6]]);
-      /* 汽車格：3m × 5m，車頭朝牆 */
-      const cars = (x0, x1, y0, y1, dir, ev) => {
-        for (let x = x0; x + 2 <= x1; x += 3) {
-          paint(L, x, y0, x + 2, y1, T.PARK);
-          L.spaces.push({ x0: x, y0, x1: x + 2, y1, dir, ev: !!(ev && x >= ev) });
-          if (ev && x >= ev) L.ev.push({ x: x + 1, y: dir === 'N' ? y0 : y1, dir });
+      /* 汽車格：深 5m；兩根柱子之間平均分成幾格（每格寬 2.5～3m），柱子前面不畫車格。
+       * dir = 車格封閉的那一端（牆或兩排車格的中線），另一端對著車道。閘門後面留空，車子才轉得過去 */
+      const cars = (y0, y1, dir, segs, ev) => {
+        for (const [a, b] of segs) {
+          paint(L, a, y0, b, y1, T.PARK);
+          const n = Math.round((b - a + 1) / 2.75), w = (b - a + 1) / n;
+          for (let i = 0; i < n; i++) {
+            const x0 = a + i * w, sp = { x0, y0, x1: x0 + w - 1, y1, dir, ev: !!(ev && x0 >= ev) };
+            L.spaces.push(sp);
+            if (sp.ev) L.ev.push({ x: (sp.x0 + sp.x1) / 2, y: dir === 'N' ? y0 : y1, dir });
+          }
         }
       };
-      cars(16, 70, 1, 5, 'N', 58);
-      cars(2, 26, 12, 16, 'N');
-      cars(2, 26, 17, 21, 'S');
-      cars(2, 43, 30, 34, 'S');
-      L.rooms.push({ x0: 16, y0: 1, x1: 57, y1: 5, kind: T.PARK, label: '汽車停車格' });
-      L.rooms.push({ x0: 58, y0: 1, x1: 69, y1: 5, kind: T.PARK, label: '電動車充電位' });
+      cars(1, 5, 'N', [[27, 46], [48, 55], [57, 64], [66, 70]], 59);
+      cars(12, 16, 'S', [[2, 9], [11, 18], [20, 25]]);
+      cars(17, 21, 'N', [[2, 9], [11, 18], [20, 25]]);
+      cars(30, 34, 'S', [[2, 9], [11, 18], [20, 25], [27, 43]]);
+      L.rooms.push({ x0: 27, y0: 1, x1: 59, y1: 5, kind: T.PARK, label: '汽車停車格' });
+      L.rooms.push({ x0: 60, y0: 1, x1: 70, y1: 5, kind: T.PARK, label: '電動車充電位' });
       L.rooms.push({ x0: 2, y0: 12, x1: 25, y1: 21, kind: T.PARK, label: '汽車停車格' });
       L.rooms.push({ x0: 2, y0: 30, x1: 43, y1: 34, kind: T.PARK, label: '汽車停車格' });
       /* 機車停車區：一排排 1m 寬的格子，中間是走道 */

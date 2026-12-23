@@ -132,14 +132,12 @@
         const slots = [];
         for (const zz of [-D / 2 + 2.2, -1.6, 1.6, D / 2 - 2.4]) for (let x = -W / 2 + 3; x <= W / 2 - 6; x += 2.7) if (!(Math.abs(zz) < 3 && x > RX - 6)) slots.push([x, zz]);
         slots.sort((a, b) => hash(a[0] * 5.1 + a[1] * 3.3) - hash(b[0] * 5.1 + b[1] * 3.3));
-        const carM = new T.InstancedMesh(new T.BoxGeometry(1.8, 1.1, 4.2), K.std('#ffffff', { metalness: 0.5, roughness: 0.4 }), slots.length);
         const CARC = ['#f2f3f3', '#c8ccd0', '#2a2e33', '#8d949a', '#1f3552', '#c0392b', '#d8d2c4'];
-        const dm = new T.Object3D();
-        slots.forEach((p, i) => { dm.position.set(p[0], y + 0.35 + 0.55, p[1]); dm.updateMatrix(); carM.setMatrixAt(i, dm.matrix); carM.setColorAt(i, C(CARC[Math.floor(hash(i * 3.7 + 1) * CARC.length)])); });
-        carM.count = 0;
-        carM.userData.pick = { kind: 'floor', id: f.id };
-        root.add(carM);
-        rec.cars = carM; rec.carSlots = slots.length;
+        const items = slots.map((p, i) => ({ kind: hash(i * 2.3 + 5) < 0.62 ? 'sedan' : 'suv', x: p[0], y: y + 0.35, z: p[1], ry: hash(i * 4.9) < 0.5 ? 0 : Math.PI, col: C(CARC[Math.floor(hash(i * 3.7 + 1) * CARC.length)]) }));
+        /* 從大樓外面看很小，一律用簡化版的模型 */
+        const lot = M3.parked(T, items.length, ['sedan', 'suv'], { near: 1, pick: () => ({ kind: 'floor', id: f.id }) }), afar = { x: 1e5, y: 0, z: 0 };
+        root.add(lot.obj);
+        rec.cars = { n: 0, max: items.length, show(n) { if (n === this.n) return; this.n = n; lot.set(items.slice(0, n)); lot.lod(afar); }, dispose: lot.dispose };
       }
       floors.push(rec);
     }
@@ -807,7 +805,7 @@
         const litK = fty.dine ? (stp ? 0.25 * U.clamp((stp.crew || 0) / fl.f.staff, 0, 1) + 0.75 * U.clamp((stp.diners || 0) / fty.diners, 0, 1) : 0) : present / fl.f.staff;
         fl.lit = fl.under ? 0 : Math.round(U.clamp(litK, 0, 1) * per);
         /* 地下停車場：停好的車跟著上下班時段增減 */
-        if (fl.cars) { const n = fs.movedIn > 0 && M3.parkFill ? Math.round(M3.parkFill(s.time) * Math.min(1, 0.3 + Q.officeStaff() / 6000) * fl.carSlots) : 0; if (fl.cars.count !== n) fl.cars.count = n; }
+        if (fl.cars) { const n = fs.movedIn > 0 && M3.parkFill ? Math.round(M3.parkFill(s.time) * Math.min(1, 0.3 + Q.officeStaff() / 6000) * fl.cars.max) : 0; fl.cars.show(n); }
         const stt = G.Views.building.floorStatus(fl.f.id);
         const unpowered = facP && facP.idfPowered && facP.idfPowered[fl.f.id] === false;
         fl.led.material.color.copy(C(unpowered ? '#20262b' : HEX[stt.c] || HEX.none));
@@ -1222,6 +1220,7 @@
         offTheme();
         if (city) city.dispose();
         if (town) town.dispose();
+        for (const fl of floors) if (fl.cars) fl.cars.dispose();
         for (const fl of floors) fl.tag.remove();
         for (const a of atks) if (a.tag) a.tag.remove();
         for (const m of marks) if (m.tag) m.tag.remove();

@@ -380,11 +380,11 @@
         }
       }
     }
-    /* 盆栽：放在靠牆的走道邊 */
+    /* 盆栽：放在靠牆的走道邊（停車場只擺在電梯廳裡，不擋車） */
     for (let y = 1; y < H - 1; y++) {
       for (let x = 1; x < W - 1; x++) {
         const t = at(x, y);
-        if (t !== TY.OPEN && t !== TY.LOBBY) continue;
+        if (t !== TY.LOBBY && (t !== TY.OPEN || park)) continue;
         const nearWall = isWall(x - 1, y) || isWall(x + 1, y) || at(x, y - 1) === TY.EXT || at(x, y + 1) === TY.EXT;
         if (!nearWall || hash(x * 31.7 + y * 7.9 + f.level) > 0.035) continue;
         B.pot.add(wx(x), 0.25, wz(y), 0.42, 0.5, 0.42);
