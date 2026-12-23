@@ -13,8 +13,6 @@
   /* 同頻干擾圖層：相同顏色 = 相同頻道 */
   const CH_COL = ['#5aa9f0', '#f2c14e', '#e86fa8', '#43c59e', '#8f7cf0', '#f0823a', '#2fc6b8', '#c7d36b', '#ff8a80', '#80d8ff', '#b388ff', '#ffd180', '#a7ffeb', '#ea80fc', '#ccff90', '#ff9e80'];
   const chHex = (ch) => { const k = CAT.channels.ext.indexOf(String(ch)); return CH_COL[(k < 0 ? 0 : k) % CH_COL.length]; };
-  const SHIRT = ['#5aa9f0', '#e8e4dc', '#43c59e', '#f2c14e', '#8f7cf0', '#e86fa8', '#2f3a44', '#c85a4a', '#9aa7ad', '#3f6f8f', '#d9d4c7', '#6d8f5a'];
-  const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
   const noop = () => {};
 
   /** opts: { height, fid, sel() → { ap, tool, layer, apModel }, onAp(id | null), onPlace(x, y), onInc() } */
@@ -267,12 +265,13 @@
       leaf: batch(K.std('#3f8f5a', { metalness: 0, roughness: 0.9 }), SPOT, new T.SphereGeometry(0.5, 10, 8)),
       round: batch(K.std('#e9e6df', { metalness: 0, roughness: 0.6 }), SPOT, new T.CylinderGeometry(0.5, 0.5, 1, 20)),
     };
-    const deskSeats = [], otherSeats = [], monPos = [];
+    const deskSeats = [], otherSeats = [], monPos = [], solid = [];   /* solid：擋路的家具 [x0, z0, x1, z1]，走路的人要繞開 */
+    let seatKind = 'meet';   /* 這一區的人在做什麼：meet 開會、eat 喝咖啡、lab 做實驗（白袍） */
     /** 椅子：(dx, dz) = 坐著的人面向的方向 */
     function chair(x, z, dx, dz, other, mon) {
       B.seat.add(x, 0.46, z, 0.46, 0.08, 0.46);
       B.seat.add(x - dx * 0.25, 0.76, z - dz * 0.25, dz ? 0.46 : 0.07, 0.46, dz ? 0.07 : 0.46);
-      (other ? otherSeats : deskSeats).push({ x: x + dx * 0.05, z: z + dz * 0.05, mon: mon === undefined ? -1 : mon });
+      (other ? otherSeats : deskSeats).push({ x: x + dx * 0.05, z: z + dz * 0.05, ry: Math.atan2(dx, dz), h: 0.5, kind: mon === undefined ? seatKind : 'type', coat: seatKind === 'lab', mon: mon === undefined ? -1 : mon });
     }
     function monitor(x, z, alongX) { monPos.push([x, 1.0, z, alongX]); return monPos.length - 1; }
     /* 開放式座位：椅子放在走道那一側，螢幕面向椅子 */
@@ -296,6 +295,7 @@
       if (iw < 2 || ih < 2) continue;
       const cx = (wx(ix0) + wx(ix1)) / 2, cz = (wz(iy0) + wz(iy1)) / 2;
       const zDoor = r.y0 === 0 ? 1 : -1;
+      seatKind = r.kind === TY.CAFE ? 'eat' : r.kind === TY.LAB ? 'lab' : 'meet';
       if (r.kind === TY.MEET && /教室|會議廳/.test(r.label)) {
         /* 教室：一排排桌子面向前方的投影幕 */
         const front = zDoor > 0 ? wz(iy0) : wz(iy1), dir = zDoor > 0 ? 1 : -1;
@@ -359,14 +359,23 @@
           }
         }
       } else if (r.kind === TY.LOBBY) {
-        /* 挑高大廳：幾組沙發 + 茶几 */
-        for (let k = 0; k < 3; k++) {
+        if (ih < 8) {
+          /* 淺的電梯廳 / 安檢大廳：沙發靠著牆排在兩端，中間留給走路的人 */
+          const s = zDoor > 0 ? -1 : 1, sz = zDoor > 0 ? wz(iy0) : wz(iy1);
+          for (const sx of [wx(ix0) + 1.6, wx(ix1) - 1.6]) {
+            B.sofa.add(sx, 0.28, sz, 2.2, 0.45, 0.8);
+            B.sofa.add(sx, 0.62, sz + s * 0.35, 2.2, 0.5, 0.18);
+            solid.push([sx - 1.1, sz - 0.45, sx + 1.1, sz + 0.45]);
+            for (const ox of [-0.5, 0.5]) otherSeats.push({ x: sx + ox, z: sz - s * 0.1, ry: s > 0 ? Math.PI : 0, h: 0.5, kind: 'lounge', mon: -1 });
+          }
+        } else for (let k = 0; k < 3; k++) {
+          /* 挑高大廳：幾組沙發 + 茶几 */
           const sx = wx(ix0) + 2.5 + k * (iw - 5) / 2, sz = cz + (k % 2 ? 2.5 : -2.5);
           B.white.add(sx, 0.4, sz, 1.2, 0.06, 0.7);
           for (const s of [-1, 1]) {
             B.sofa.add(sx, 0.28, sz + s * 1.2, 2.2, 0.45, 0.8);
             B.sofa.add(sx, 0.62, sz + s * 1.55, 2.2, 0.5, 0.18);
-            otherSeats.push({ x: sx - 0.5, z: sz + s * 1.2, mon: -1 }, { x: sx + 0.5, z: sz + s * 1.2, mon: -1 });
+            for (const ox of [-0.5, 0.5]) otherSeats.push({ x: sx + ox, z: sz + s * 1.1, ry: s > 0 ? Math.PI : 0, h: 0.5, kind: 'lounge', mon: -1 });
           }
         }
       }
@@ -380,19 +389,22 @@
         if (!nearWall || hash(x * 31.7 + y * 7.9 + f.level) > 0.035) continue;
         B.pot.add(wx(x), 0.25, wz(y), 0.42, 0.5, 0.42);
         B.leaf.add(wx(x), 0.95, wz(y), 0.9, 1.1, 0.9);
+        solid.push([wx(x) - 0.35, wz(y) - 0.35, wx(x) + 0.35, wz(y) + 0.35]);
       }
     }
     const furnG = new T.Group();
     root.add(furnG);
     for (const b of Object.values(B)) b.build(furnG);
+    /* 鏡頭在樓層座標裡的位置：近的人用完整模型、遠的用簡化版 */
+    const camL = new T.Vector3(), NEAR = 16;
     /* 餐廳樓層：廚房、餐檯、收銀台、用餐座位與人潮（canteen3d.js） */
-    const dineMod = G.FT[f.type].dine && M3.canteen ? M3.canteen({ api, K, fx, L, fid, root, wx, wz, batch }) : null;
+    const dineMod = G.FT[f.type].dine && M3.canteen ? M3.canteen({ api, K, fx, L, fid, root, wx, wz, batch, camL, NEAR }) : null;
     /* 停車場樓層：汽機車、柵欄機、監視器、充電樁、走向電梯廳打卡的人（parking3d.js） */
-    const parkMod = park && M3.parking ? M3.parking({ api, K, fx, L, fid, root, wx, wz, batch }) : null;
+    const parkMod = park && M3.parking ? M3.parking({ api, K, fx, L, fid, root, wx, wz, batch, camL, NEAR, solid }) : null;
     /* 廁所：隔間、清潔人員、智慧廁所感測器、漏水積水（restroom3d.js） */
-    const restMod = M3.restroom ? M3.restroom({ api, K, L, fid, root, wx, wz, batch }) : null;
+    const restMod = M3.restroom ? M3.restroom({ api, K, L, fid, root, wx, wz, batch, camL, NEAR }) : null;
     /* 晶圓廠：機台、天車、操作員、安檢門與置物櫃（fab3d.js） */
-    const fabMod = fabFloor && M3.fab ? M3.fab({ api, K, L, fid, root, wx, wz, batch }) : null;
+    const fabMod = fabFloor && M3.fab ? M3.fab({ api, K, L, fid, root, wx, wz, batch, camL, NEAR }) : null;
     /* 螢幕：亮 = 有人在用；紅色 = 受感染；橘色 = 網路斷線 */
     const MON = { off: C('#1a2228'), on: C('#9fd8ff'), red: C('#ff4a3d'), amber: C('#f0a63a') };
     const monitors = new T.InstancedMesh(unit, own(new T.MeshBasicMaterial({ color: 0xffffff })), Math.max(1, monPos.length));
@@ -411,32 +423,21 @@
     deskSeats.sort(byRank);
     otherSeats.sort(byRank);
     const nSeat = deskSeats.length + otherSeats.length;
-    const bodyG = new T.CylinderGeometry(0.15, 0.2, 0.6, 10);
-    bodyG.translate(0, 0.8, 0);
-    const headG = new T.SphereGeometry(0.115, 12, 9);
-    headG.translate(0, 1.22, 0);
-    const bodies = new T.InstancedMesh(bodyG, K.std('#ffffff', { metalness: 0, roughness: 0.85 }), Math.max(1, nSeat));
-    const heads = new T.InstancedMesh(headG, K.std('#ffffff', { metalness: 0, roughness: 0.7 }), Math.max(1, nSeat));
-    for (let i = 0; i < Math.max(1, nSeat); i++) {
-      bodies.setColorAt(i, C(SHIRT[Math.floor(hash(i * 3.7 + 1) * SHIRT.length)]));
-      heads.setColorAt(i, C(SKIN[Math.floor(hash(i * 5.3 + 2) * SKIN.length)]));
-    }
-    for (const m of [bodies, heads]) { m.count = 0; m.frustumCulled = false; m.userData.pick = { kind: 'person' }; m.userData.pickPoint = true; root.add(m); }
-    let occSig = '';
+    const PP = M3.people, people = M3.people(T, Math.max(1, nSeat), { pick: { kind: 'person' }, near: NEAR, camera: api.camera });
+    root.add(people.obj);
+    /* 每個座位固定坐同一個人（固定種子），換樓層再回來也一樣 */
+    const rnd = PP.seeded(1000 + f.level * 77);
+    for (const s of deskSeats.concat(otherSeats)) { s.lk = PP.look({ office: true, rnd, top: s.coat ? '#f4f6f7' : undefined, long: s.coat }); s.ph = rnd() * 6.28; }
+    let occSig = '', nDesk = 0, nOther = 0;
     const occupied = new Set();
     function placePeople(nd, no) {
-      let k = 0;
+      nDesk = nd; nOther = no;
       occupied.clear();
-      const put = (s) => {
-        dummy.position.set(s.x, 0, s.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-        bodies.setMatrixAt(k, dummy.matrix); heads.setMatrixAt(k, dummy.matrix);
-        if (s.mon >= 0) occupied.add(s.mon);
-        k++;
-      };
-      for (let i = 0; i < nd; i++) put(deskSeats[i]);
-      for (let i = 0; i < no; i++) put(otherSeats[i]);
-      bodies.count = heads.count = k;
-      bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+      eachSeated((s) => { if (s.mon >= 0) occupied.add(s.mon); });
+    }
+    function eachSeated(fn) {
+      for (let i = 0; i < nDesk; i++) fn(deskSeats[i]);
+      for (let i = 0; i < nOther; i++) fn(otherSeats[i]);
     }
 
     /* ---------- AP、線路、訊號波紋 ---------- */
@@ -884,6 +885,11 @@
         /* 鏡頭在外面時，擋在前面的那片帷幕玻璃先藏起來 */
         const cp = api.camera.position;
         for (const sd of sides) sd.g.visible = !(sd.nz ? cp.z * sd.nz > FD / 2 : cp.x * sd.nx > FW / 2);
+        /* 坐著的人：打字、開會、喝咖啡 */
+        root.worldToLocal(camL.copy(cp));
+        people.begin(camL);
+        eachSeated((s) => people.add(s.x, PP.seatY(s.h), s.z, s.ry, 1, s.lk, PP.pose(s.kind, 0, t, s.ph)));
+        people.end();
         /* 訊號波紋 */
         if (ripples) {
           let k = 0;
@@ -998,6 +1004,7 @@
       clickEmpty() { if (selAp && opts.onAp) opts.onAp(null); selAp = null; panelSel = null; sigOv = ''; renderSel(); syncSel(); },
       dispose() {
         offTheme();
+        people.dispose();
         if (dineMod) dineMod.dispose();
         if (parkMod) parkMod.dispose();
         if (restMod) restMod.dispose();

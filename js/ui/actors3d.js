@@ -1,5 +1,5 @@
 /*
- * 街景共用的角色：低面數卡通人物與車輛。
+ * 街景與室內共用的角色：低面數卡通人物與車輛。
  * 模型用 tools/blender 的腳本產生，資料在 js/assets/models.js（G.MODELS）。
  *
  * 人物：整個人是一個網格，每個頂點記著自己屬於哪個關節、哪個顏色槽；著色器依每個人的姿勢轉動手腳，
@@ -64,25 +64,34 @@
   const OFFICE = ['#e8edf2', '#cfe0f0', '#5a7ea6', '#2f3a44', '#8b98a3', '#e8e4dc', '#6f8f86', '#b9a8c9'];
   const PANTS = ['#2b3238', '#3a4a66', '#4d4a45', '#1f2327', '#6b7780', '#8a6a4e'];
   const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
-  const HAIR = ['#2a211c', '#3b2a20', '#1b1b1d', '#5a3b26', '#7a5230', '#c8a165', '#8a3b2a', '#d9d4cc'];
+  const HAIR = ['#2a211c', '#3b2a20', '#1b1b1d', '#2a211c', '#3b2a20', '#1b1b1d', '#241c18', '#4a3122', '#5a3b26', '#7a5230', '#c8a165', '#8a3b2a', '#d9d4cc'];   /* 深色頭髮佔多數 */
   const HATS = ['#b33a3a', '#2f5d8a', '#e8e8e8', '#3f6f48', '#f2c14e', '#2b2f33'];
   const HELM = ['#e8e8e8', '#2b2f33', '#b33a3a', '#f2c14e', '#2f5d8a'];
-  const STYLE = { short: 1, bob: 2, tail: 3, hat: 4, helmet: 5 };
+  const STYLE = { short: 1, bob: 2, tail: 3, hat: 4, helmet: 5, chef: 6, suit: 7 };
   const BAG = 8, LONG = 16, SHORTS = 32;
   const hx = (s) => parseInt(s.slice(1), 16);
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  /** 隨機一個人的長相；opt：kid 小孩、office 上班族、sport 運動服、rider 騎士（安全帽）、bag 背包機率 */
+  /**
+   * 隨機一個人的長相；opt：kid 小孩、office 上班族、sport 運動服、rider 騎士（安全帽）、bag 背包機率
+   * 制服：style 指定造型（chef 廚師、suit 無塵衣、hat 帽子）、top / bottom / hat 指定顏色、long 長袖
+   * rnd：亂數函式（室內的人用固定種子，每次進同一層樓看到的都是同一批人）
+   */
   function look(opt) {
     opt = opt || {};
-    const r = Math.random();
-    const st = opt.rider ? 'helmet' : r < 0.42 ? 'short' : r < 0.62 ? 'bob' : r < 0.82 ? 'tail' : opt.office ? 'short' : 'hat';
-    const long = opt.office ? 0.8 : opt.sport ? 0 : 0.35, shorts = opt.sport ? 0.85 : opt.office ? 0 : opt.kid ? 0.5 : 0.15;
+    const rnd = opt.rnd || Math.random, pick = (a) => a[Math.floor(rnd() * a.length)];
+    const r = rnd();
+    const st = opt.style || (opt.rider ? 'helmet' : r < 0.42 ? 'short' : r < 0.62 ? 'bob' : r < 0.82 ? 'tail' : opt.office ? 'short' : 'hat');
+    const long = opt.long || st === 'suit' ? 1 : opt.office ? 0.8 : opt.sport ? 0 : 0.35, shorts = opt.sport ? 0.85 : opt.office || opt.style ? 0 : opt.kid ? 0.5 : 0.15;
+    const c = [hx(opt.top || pick(opt.office ? OFFICE : SHIRT)), hx(opt.bottom || pick(PANTS)), hx(pick(SKIN)), hx(opt.hat || pick(st === 'hat' ? HATS : st === 'helmet' ? HELM : HAIR))];
+    if (st === 'suit') { c[0] = c[1] = hx('#f4f7fa'); c[2] = hx('#7fb4dc'); }   /* 無塵衣從頭包到腳，露出來的只有手套 */
+    if (st === 'suit' || st === 'chef') c[3] = hx('#f6f6f2');   /* 最遠的版本頭上只有一個顏色：頭套、廚師帽都是白的 */
     return {
-      c: [hx(pick(opt.office ? OFFICE : SHIRT)), hx(pick(PANTS)), hx(pick(SKIN)), hx(pick(st === 'hat' ? HATS : st === 'helmet' ? HELM : HAIR))],
-      bits: STYLE[st] + (Math.random() < (opt.bag || 0) ? BAG : 0) + (Math.random() < long ? LONG : 0) + (Math.random() < shorts ? SHORTS : 0),
+      c,
+      bits: STYLE[st] + (rnd() < (opt.bag || 0) ? BAG : 0) + (rnd() < long ? LONG : 0) + (rnd() < shorts ? SHORTS : 0),
       head: opt.kid ? 1.2 : 1,
     };
   }
+  /** 固定種子的亂數（mulberry32） */
+  const seeded = (a) => () => { a = (a + 0x6D2B79F5) | 0; let q = Math.imul(a ^ (a >>> 15), 1 | a); q = (q + Math.imul(q ^ (q >>> 7), 61 | q)) ^ q; return ((q ^ (q >>> 14)) >>> 0) / 4294967296; };
 
   const HIP = 0.64;     /* 髖關節高度：坐下時用它換算坐墊高度 */
   /**
@@ -118,10 +127,39 @@
       case 'hoop': { const h = Math.max(0, Math.sin(t * 2.6 + ph)); P.sl = P.sr = 0.5 + 2.2 * h; P.el = P.er = 1.3 - 0.9 * h; P.kl = P.kr = 0.35 * (1 - h); P.hl = P.hr = 0.18 * (1 - h); P.nod = -0.3 * h; P.dy = -0.02 * (1 - h); break; }
       case 'swim': { const k = t * 3.4 + ph, f = 0.28 * Math.sin(t * 9 + ph); P.lean = 1.42; P.nod = -0.75; P.hl = -1.4 + f; P.hr = -1.4 - f; P.kl = P.kr = 0.12; P.sl = k; P.sr = k + Math.PI; P.el = P.er = 0.1; break; }
       case 'talk': { const g = Math.sin(t * 2.2 + ph); P.sr = 0.35 + 0.2 * g; P.er = 1.25 + 0.45 * Math.sin(t * 3.1 + ph * 2); P.sl = 0.1; P.el = 0.5 + 0.35 * Math.max(0, -g); P.nod = 0.07 * g; break; }
+      /* ---- 室內 ---- */
+      case 'type': { const k = Math.sin(t * 9 + ph * 3) * 0.05 * (Math.sin(t * 0.55 + ph) > -0.4 ? 1 : 0); sitLegs(); P.sl = P.sr = 0.62; P.el = 0.82 + k; P.er = 0.82 - k; P.lean = 0.05; P.nod = 0.07 + 0.05 * Math.sin(t * 0.4 + ph); break; }
+      case 'eat': { const u = Math.max(0, Math.sin(t * 1.1 + ph)); sitLegs(); P.sl = 0.55; P.el = 0.8; P.sr = 0.6 + 0.35 * u; P.er = 0.85 + 1.05 * u; P.lean = 0.12; P.nod = 0.2 - 0.12 * u; break; }
+      case 'meet': { const g = Math.max(0, Math.sin(t * 0.6 + ph)) * Math.sin(t * 2.3 + ph); sitLegs(); P.sl = 0.6; P.el = 0.85; P.sr = 0.6 + 0.12 * g; P.er = 0.9 + 0.4 * g; P.nod = 0.05 * Math.sin(t * 0.8 + ph); break; }
+      case 'lounge': sitLegs(); P.sl = P.sr = 0.35; P.el = P.er = 0.9; P.lean = -0.12; P.nod = 0.15 + 0.06 * Math.sin(t * 0.5 + ph); break;
+      case 'cook': { const k = t * 3.2 + ph; P.sr = 0.72 + 0.09 * Math.sin(k); P.er = 0.85 + 0.12 * Math.cos(k); P.sl = 0.5; P.el = 0.95; P.lean = 0.07; P.nod = 0.22; break; }
+      case 'serve': { const g = Math.max(0, Math.sin(t * 0.9 + ph)); P.sl = 0.5; P.el = 0.85; P.sr = 0.5 + 0.35 * g; P.er = 0.85 - 0.25 * g; P.lean = 0.05; P.nod = 0.08 * Math.sin(t * 0.7 + ph); break; }
+      case 'phone': pose('walk', gait, t, ph); P.sr = 0.62; P.er = 1.25; P.nod = 0.24; break;
+      case 'wait': P.sr = 0.62; P.er = 1.25; P.nod = 0.24 + 0.04 * Math.sin(t * 0.6 + ph); P.sl = 0.04; break;
+      case 'push': P.sl = P.sr = 0.8; P.el = P.er = 0.4; P.lean = 0.08; P.nod = 0.05 * Math.sin(t * 0.8 + ph); break;
+      case 'mop': { const k = Math.sin(t * 3.2 + ph); pose('walk', gait, t, ph); P.sr = 0.7 + 0.1 * k; P.er = 0.6; P.sl = 0.3; P.el = 0.7; P.lean = 0.12; P.nod = 0.2; break; }
+      case 'fix': { const k = Math.sin(t * 2.4 + ph); P.sl = 1.0; P.el = 0.6; P.sr = 1.15 + 0.12 * k; P.er = 0.5 - 0.1 * k; P.lean = 0.04; P.nod = -0.04; break; }
       default: { const b = Math.sin(t * 1.3 + ph); P.sl = 0.03 * b; P.sr = -0.03 * b; P.nod = 0.03 * b; }
     }
     return P;
   }
+  function sitLegs() { P.hl = P.hr = 1.27; P.kl = P.kr = 1.27; }
+  /** 坐在高 h 的椅面上時，腳底座標的 y（配合 sitLegs 的腿） */
+  const seatY = (h, s) => h + 0.045 - HIP * (s || 1);
+  /** 目前姿勢下手掌的位置（手上拿的手機、拖把用）；參數跟 add() 一樣，right = 右手 */
+  function hand(x, y, z, ry, s, right, out) {
+    const J = G.MODELS.person;
+    let py = 0.655, pz = 0.03, q;
+    const turn = (oy, oz, a) => { const c = Math.cos(a), d = Math.sin(a); py -= oy; pz -= oz; q = c * py - d * pz; pz = d * py + c * pz + oz; py = q + oy; };
+    turn(J.elbowY, J.elbowZ, -(right ? P.er : P.el));
+    turn(J.shoulderY, J.shoulderZ, -(right ? P.sr : P.sl));
+    turn(J.hipY, J.hipZ, P.lean);
+    const px = (right ? -0.247 : 0.247) * s, c = Math.cos(ry), d = Math.sin(ry);
+    out[0] = x + px * c + pz * s * d; out[1] = y + (py + P.dy) * s; out[2] = z - px * d + pz * s * c;
+    return out;
+  }
+  /** 從 a 轉向 b（弧度，走最短的方向）；a = null 表示直接面向 b */
+  const turnTo = (a, b, k) => { if (a === null) return b; const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * Math.min(1, k); };
   /** 每走 1 公尺，走路相位要前進多少（s = 身材比例） */
   const strideK = (kind, s) => (kind === 'run' ? 2.3 : 5.3) / s;
 
@@ -182,30 +220,59 @@
     return m;
   }
 
-  /** 離鏡頭這麼遠以內用完整模型，更遠用簡化版（畫面上只剩二、三十個像素高，看不出差別） */
+  /** 離鏡頭這麼遠以內用完整模型，更遠用簡化版（畫面上只剩二、三十個像素高，看不出差別）；人再遠一倍換最精簡的版本 */
   const NEAR = 55;
   const near = (cam, x, y, z) => !cam || (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z) < NEAR * NEAR;
 
-  /** 一池子的人：每幀 begin(鏡頭位置) → add() × N → end() */
-  M3.people = (T, max) => {
+  /**
+   * 一池子的人：每幀 begin(鏡頭位置) → add() × N → end()
+   * opt.pick：可以用滑鼠點（放進 userData.pick）；opt.near：多近才用完整模型；opt.camera：給了就不畫鏡頭外的人
+   */
+  M3.people = (T, max, opt) => {
+    opt = opt || {};
+    const box = opt.pick ? new T.Box3() : null, hitP = opt.pick ? new T.Vector3() : null, vA = opt.pick ? new T.Vector3() : null;
+    /* 手腳是在顯示卡上轉的，滑鼠點選就用每個人的外框（約 0.5 × 1.6 m）來判斷 */
+    const rayPick = (L) => (rc, hits) => {
+      const M = L.im.instanceMatrix.array;
+      for (let i = 0; i < L.n; i++) {
+        const o = i * 16, s = M[o + 5];
+        vA.set(M[o + 12], M[o + 13], M[o + 14]).applyMatrix4(L.im.matrixWorld);
+        box.min.set(vA.x - 0.27 * s, vA.y + 0.1 * s, vA.z - 0.27 * s); box.max.set(vA.x + 0.27 * s, vA.y + 1.64 * s, vA.z + 0.27 * s);
+        if (!rc.ray.intersectBox(box, hitP)) continue;
+        const d = rc.ray.origin.distanceTo(hitP);
+        if (d >= rc.near && d <= rc.far) hits.push({ distance: d, point: hitP.clone(), object: L.im, instanceId: L.id[i] });
+      }
+    };
     const m = peopleMaterial(T), obj = new T.Group();
-    const [hi, lo] = ['person', 'personLo'].map((name) => {
+    const lods = ['person', 'personLo', 'personXs'].map((name) => {
       const g = geometry(T, decode(name)), A = {};
       for (const k of ['aLook', 'aLeg', 'aArm', 'aBody']) { A[k] = new T.InstancedBufferAttribute(new Float32Array(max * 4), 4); A[k].setUsage(T.DynamicDrawUsage); g.setAttribute(k, A[k]); }
       const im = new T.InstancedMesh(g, m, max);
       im.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      im.frustumCulled = false; im.raycast = noop; im.count = 0;
+      im.frustumCulled = false; im.raycast = noop; im.count = 0; im.visible = false;
       obj.add(im);
-      return { g, A, im, n: 0 };
+      const L = { g, A, im, n: 0, id: [] };
+      if (opt.pick) im.raycast = rayPick(L);
+      return L;
     });
+    if (opt.pick) { obj.userData.pick = opt.pick; obj.userData.pickPoint = true; }
+    const N2 = (opt.near || NEAR) ** 2, eye = opt.camera, fru = eye && new T.Frustum(), pm = eye && new T.Matrix4(), ball = eye && new T.Sphere(new T.Vector3(), 1.2);
     let cam = null;
     return {
       obj,
-      begin(c) { hi.n = lo.n = 0; cam = c || null; },
-      /** (x, y, z) = 腳底、ry = 面向、s = 身材；Q = pose() 算出的關節角度 */
-      add(x, y, z, ry, s, lk, Q) {
-        const L = near(cam, x, y, z) ? hi : lo;
+      begin(c) {
+        for (const L of lods) L.n = 0;
+        cam = c || null;
+        if (!eye) return;
+        eye.updateMatrixWorld();
+        fru.setFromProjectionMatrix(pm.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse).multiply(obj.matrixWorld));
+      },
+      /** (x, y, z) = 腳底、ry = 面向、s = 身材；Q = pose() 算出的關節角度、id = 點選時回傳的編號 */
+      add(x, y, z, ry, s, lk, Q, id) {
+        if (eye) { ball.center.set(x, y + 0.85, z); if (!fru.intersectsSphere(ball)) return; }
+        const d2 = cam ? (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z) : 0, L = lods[d2 < N2 ? 0 : d2 < N2 * 4 ? 1 : 2];
         if (L.n >= max) return;
+        L.id[L.n] = id;
         yaw(L.im, L.n, x, y + Q.dy * s, z, ry, s);
         const k = L.n++ * 4, A = L.A, g = A.aLeg.array, a = A.aArm.array, b = A.aBody.array;
         A.aLook.array.set(lk.c, k);
@@ -216,18 +283,17 @@
       /** 坐在機車上的人；(x, y, z)、ry 跟機車一樣，坐墊位置對應 tools/blender/scooter.py 的 SEAT */
       rider(x, y, z, ry, lk, t) { this.add(x - Math.sin(ry) * 0.24, y + 0.84 - HIP, z - Math.cos(ry) * 0.24, ry, 1, lk, pose('ride', 0, t, lk.c[0] % 7)); },
       end() {
-        for (const L of [hi, lo]) {
-          L.im.count = L.n;
+        for (const L of lods) {
+          L.im.count = L.n; L.im.visible = L.n > 0;
           if (!L.n) continue;
           L.im.instanceMatrix.needsUpdate = true;
           for (const k in L.A) L.A[k].needsUpdate = true;
         }
       },
-      dispose() { hi.g.dispose(); lo.g.dispose(); m.dispose(); },
+      dispose() { for (const L of lods) L.g.dispose(); m.dispose(); },
     };
   };
-  Object.assign(M3.people
-, { look, pose, strideK, HIP });
+  Object.assign(M3.people, { look, pose, strideK, HIP, seeded, seatY, hand, turnTo });
 
   /* ---------- 車輛 ---------- */
   /* 顏色槽：1 車漆（每台不同色）、8 頭燈、9 尾燈、10 自己會亮的招牌；glow = {head, tail} 是 THREE.Color，不給就是熄燈 */

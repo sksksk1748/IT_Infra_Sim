@@ -216,7 +216,7 @@
     const MAXP = 90;
     const MAXV = 84;
     /* 人物模型與走路動作在 actors3d.js；另外留位置給機車騎士 */
-    const people = M3.people(T, MAXP + MAXV), PP = M3.people;
+    const people = M3.people(T, MAXP + MAXV, { camera: api.camera }), PP = M3.people;
     own.push(people);
     root.add(people.obj);
     const camL = new T.Vector3();

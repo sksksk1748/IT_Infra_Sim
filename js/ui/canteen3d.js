@@ -8,13 +8,11 @@
   const U = G.U, M3 = G.M3;
   if (!M3) return;
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  const SHIRT = ['#5aa9f0', '#e8e4dc', '#43c59e', '#f2c14e', '#8f7cf0', '#e86fa8', '#2f3a44', '#c85a4a', '#9aa7ad', '#3f6f8f', '#d9d4c7', '#6d8f5a'];
-  const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
   const FOOD = ['#d9a441', '#6aa84f', '#c0392b', '#f5e6c8', '#8e5a3c', '#f0d060', '#e67e22', '#9bc26b'];
   const noop = () => {};
 
   M3.canteen = (ctx) => {
-    const { api, K, fx, L, fid, root, wx, wz, batch } = ctx;
+    const { api, K, fx, L, fid, root, wx, wz, batch, camL, NEAR } = ctx;
     const T = api.T, TY = L.T, W = L.W, H = L.H;
     const f = G.BLD.byId[fid], ft = G.FT[f.type];
     const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? TY.EXT : L.type[y * W + x]);
@@ -245,70 +243,33 @@
     const steamSt = {};
     const STEAM0 = fx.rgb('#f4f6f7'), STEAM1 = fx.rgb('#c9d0d4');
 
-    /* ---------- 人：站著的（廚師、服務人員、排隊）與坐著的（用餐） ---------- */
-    const standBody = new T.CylinderGeometry(0.17, 0.21, 0.92, 10); standBody.translate(0, 0.96, 0);
-    const standHead = new T.SphereGeometry(0.12, 12, 9); standHead.translate(0, 1.56, 0);
-    const hatG = new T.CylinderGeometry(0.11, 0.1, 0.24, 12); hatG.translate(0, 1.78, 0);
-    const puffG = new T.SphereGeometry(0.14, 12, 8); puffG.translate(0, 1.92, 0);
-    const sitBody = new T.CylinderGeometry(0.15, 0.2, 0.6, 10); sitBody.translate(0, 0.8, 0);
-    const sitHead = new T.SphereGeometry(0.115, 12, 9); sitHead.translate(0, 1.22, 0);
-    const trayG = new T.BoxGeometry(0.4, 0.03, 0.3); trayG.translate(0, 0.78, 0);
-    geos.push(standBody, standHead, hatG, puffG, sitBody, sitHead, trayG);
-    const crewSpots = cookSpots.concat(counterSpots, washSpots);
-    const nCrew = Math.max(1, crewSpots.length), nQ = Math.max(1, queue.length), nSeat = Math.max(1, seats.length);
-    /* 注意：three r128 的 setColorAt 以 mesh.count 配置顏色緩衝區，要先上色、之後才把 count 歸零 */
-    const mk = (geo, n, hex, pick) => {
-      const m = new T.InstancedMesh(geo, own(K.std(hex, { metalness: 0, roughness: 0.8 })), n);
-      m.frustumCulled = false;
-      if (pick) { m.userData.pick = pick; m.userData.pickPoint = true; } else m.raycast = noop;
-      g.add(m);
-      return m;
-    };
-    const crewB = mk(standBody, nCrew, '#ffffff', { kind: 'crew' }), crewH = mk(standHead, nCrew, '#ffffff', { kind: 'crew' });
-    const hats = mk(hatG, nCrew, '#fbfbf8', null), puffs = mk(puffG, nCrew, '#fbfbf8', null);
-    const qB = mk(standBody, nQ, '#ffffff', { kind: 'person' }), qH = mk(standHead, nQ, '#ffffff', { kind: 'person' });
-    const dB = mk(sitBody, nSeat, '#ffffff', { kind: 'person' }), dH = mk(sitHead, nSeat, '#ffffff', { kind: 'person' });
-    const trays = mk(trayG, nSeat, '#ffffff', null);
-    for (let i = 0; i < nCrew; i++) {
-      const sp = crewSpots[i];
-      crewB.setColorAt(i, C(sp && sp.hat ? '#f7f7f4' : '#2f3a44'));
-      crewH.setColorAt(i, C(SKIN[Math.floor(hash(i * 2.3 + 9) * SKIN.length)]));
-    }
-    for (let i = 0; i < nQ; i++) { qB.setColorAt(i, C(SHIRT[Math.floor(hash(i * 3.3 + 4) * SHIRT.length)])); qH.setColorAt(i, C(SKIN[Math.floor(hash(i * 1.7 + 5) * SKIN.length)])); }
-    for (let i = 0; i < nSeat; i++) {
-      dB.setColorAt(i, C(SHIRT[Math.floor(hash(i * 3.7 + 1) * SHIRT.length)]));
-      dH.setColorAt(i, C(SKIN[Math.floor(hash(i * 5.3 + 2) * SKIN.length)]));
-      trays.setColorAt(i, C(FOOD[Math.floor(hash(i * 2.9 + 7) * FOOD.length)]));
-    }
-    for (const m of [crewB, crewH, hats, puffs, qB, qH, dB, dH, trays]) m.count = 0;
+    /* ---------- 人：廚師與服務人員、排隊的人、坐著用餐的人 ---------- */
+    const PP = M3.people, rnd = PP.seeded(4000 + f.level * 77);
+    const work = (list, kind) => list.map((s) => Object.assign({ kind }, s));
+    const crewSpots = work(cookSpots, 'cook').concat(work(counterSpots, 'serve'), work(washSpots, 'cook'));
+    for (const s of crewSpots) s.lk = PP.look(s.hat ? { rnd, style: 'chef', top: '#f7f7f4', bottom: '#2f3a44', long: true } : { rnd, style: 'hat', top: '#3c4a57', hat: '#e07b54', bottom: '#2b3238' });
+    for (const s of queue) { s.lk = PP.look({ rnd, office: rnd() < 0.75 }); s.kind = rnd() < 0.35 ? 'wait' : ''; }
     /* 依固定的亂數順序入座，人數變化時只改前 N 個 */
-    const order = seats.map((s, i) => i).sort((a, b) => hash(seats[a].x * 13.1 + seats[a].z * 71.7) - hash(seats[b].x * 13.1 + seats[b].z * 71.7));
+    seats.sort((a, b) => hash(a.x * 13.1 + a.z * 71.7) - hash(b.x * 13.1 + b.z * 71.7));
+    for (const s of seats) { s.lk = PP.look({ rnd, office: rnd() < 0.75 }); s.kind = rnd() < 0.72 ? 'eat' : 'meet'; }
+    for (const s of [...crewSpots, ...queue, ...seats]) { s.ry = Math.atan2(s.dx, s.dz); s.ph = rnd() * 6.28; }
+    const crewP = M3.people(T, Math.max(1, crewSpots.length), { pick: { kind: 'crew' }, near: NEAR, camera: api.camera });
+    const guests = M3.people(T, Math.max(1, queue.length + seats.length), { pick: { kind: 'person' }, near: NEAR, camera: api.camera });
+    g.add(crewP.obj, guests.obj);
+    /* 餐盤。注意：three r128 的 setColorAt 以 mesh.count 配置顏色緩衝區，要先上色、之後才把 count 歸零 */
+    const trayG = new T.BoxGeometry(0.4, 0.03, 0.3);
+    geos.push(trayG);
+    const trays = new T.InstancedMesh(trayG, own(K.std('#ffffff', { metalness: 0, roughness: 0.8 })), Math.max(1, seats.length));
+    trays.frustumCulled = false; trays.raycast = noop;
+    seats.forEach((s, i) => {
+      dummy.position.set(s.x + s.dx * 0.44, s.bar ? 1.09 : 0.78, s.z + s.dz * 0.44); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      trays.setMatrixAt(i, dummy.matrix);
+      trays.setColorAt(i, C(FOOD[Math.floor(hash(i * 2.9 + 7) * FOOD.length)]));
+    });
+    trays.count = 0;
+    g.add(trays);
     /* 廚房先滿（爐台 → 櫃台 → 洗碗備料），用固定順序 */
-    const put = (m, i, x, z, ry) => { dummy.position.set(x, 0, z); dummy.rotation.set(0, ry || 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); };
-    let sig = '', cooking = false, nChef = 0;
-    function place(crewN, qN, dN) {
-      const hatIdx = [];
-      for (let i = 0; i < crewN; i++) {
-        const sp = crewSpots[i];
-        const ry = Math.atan2(sp.dx, sp.dz);
-        put(crewB, i, sp.x, sp.z, ry); put(crewH, i, sp.x, sp.z, ry);
-        if (sp.hat) hatIdx.push(i);
-      }
-      hatIdx.forEach((i, k) => { const sp = crewSpots[i]; put(hats, k, sp.x, sp.z); put(puffs, k, sp.x, sp.z); });
-      crewB.count = crewH.count = crewN;
-      hats.count = puffs.count = hatIdx.length;
-      for (let i = 0; i < qN; i++) { const sp = queue[i]; put(qB, i, sp.x, sp.z, Math.atan2(sp.dx, sp.dz)); put(qH, i, sp.x, sp.z, Math.atan2(sp.dx, sp.dz)); }
-      qB.count = qH.count = qN;
-      for (let k = 0; k < dN; k++) {
-        const s = seats[order[k]];
-        put(dB, k, s.x, s.z); put(dH, k, s.x, s.z);
-        dummy.position.set(s.x + s.dx * 0.38, 0, s.z + s.dz * 0.38); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
-        trays.setMatrixAt(k, dummy.matrix);
-      }
-      dB.count = dH.count = trays.count = dN;
-      for (const m of [crewB, crewH, hats, puffs, qB, qH, dB, dH, trays]) m.instanceMatrix.needsUpdate = true;
-      nChef = cookSpots.length ? Math.min(crewN, cookSpots.length) : 0;
-    }
+    let nCrew = 0, nQ = 0, nDine = 0, cooking = false, nChef = 0;
     let posOk = true;
 
     return {
@@ -318,13 +279,20 @@
         const crewN = Math.min(crewSpots.length, Math.round(crew / f.staff * crewSpots.length));
         const qN = Math.min(queue.length, Math.round(diners * 0.05));
         const dN = Math.min(seats.length, Math.round(diners * 0.85));
-        const s2 = crewN + ':' + qN + ':' + dN;
-        if (s2 !== sig) { sig = s2; place(crewN, qN, dN); }
+        nCrew = crewN; nQ = qN; nDine = trays.count = dN;
+        nChef = Math.min(crewN, cookSpots.length);
         cooking = crewN > 0 && crew > 1;
         const ok = !st || st.posOk !== false;
         if (ok !== posOk) { posOk = ok; posM.color.copy(C(ok ? '#8fe3a8' : '#ff5a4f')); }
       },
       tick(dt, t) {
+        crewP.begin(camL);
+        for (let i = 0; i < nCrew; i++) { const s = crewSpots[i]; crewP.add(s.x, 0, s.z, s.ry, 1, s.lk, PP.pose(s.kind, 0, t, s.ph)); }
+        crewP.end();
+        guests.begin(camL);
+        for (let i = 0; i < nQ; i++) { const s = queue[i]; guests.add(s.x, 0, s.z, s.ry, 1, s.lk, PP.pose(s.kind, 0, t, s.ph)); }
+        for (let i = 0; i < nDine; i++) { const s = seats[i]; guests.add(s.x, PP.seatY(s.bar ? 0.765 : 0.48), s.z, s.ry, 1, s.lk, PP.pose(s.kind, 0, t, s.ph)); }
+        guests.end();
         /* 爐火：有廚師在的爐口才點火，火焰會跳動 */
         let k = 0;
         if (cooking) {
@@ -350,6 +318,7 @@
         return null;
       },
       dispose() {
+        crewP.dispose(); guests.dispose();
         for (const m of mats) m.dispose();
         for (const x of geos) x.dispose();
         for (const x of texs) x.dispose();

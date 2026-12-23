@@ -13,7 +13,7 @@ TORSO, HEAD, THIGH_L, SHIN_L, THIGH_R, SHIN_R, ARM_L, FORE_L, ARM_R, FORE_R = ra
 JOINT = {'hip': (0.64, 0.0), 'knee': (0.36, 0.0), 'shoulder': (1.095, 0.0), 'elbow': (0.88, 0.0), 'neck': (1.17, -0.01)}
 
 # 顏色槽：1 上衣、2 褲子、3 皮膚、4 頭髮 / 帽子、5 前臂（長袖 = 上衣色）、6 小腿（短褲 = 皮膚色）、7 背包
-HAIR_SHORT, HAIR_BOB, HAIR_TAIL, HAT, HELMET, BAG = 1, 2, 3, 4, 5, 8
+HAIR_SHORT, HAIR_BOB, HAIR_TAIL, HAT, HELMET, CHEF, SUIT, BAG = 1, 2, 3, 4, 5, 6, 7, 8
 CO = 'Person'
 
 
@@ -39,6 +39,7 @@ def build():
     material('hair', '#3b2a20', 4); material('fore', '#f1c9a5', 5); material('shin', '#3a4a66', 6); material('bag', '#e0795a', 7)
     material('shoe', '#3b424b'); material('sole', '#eceae4'); material('eye', '#23262b'); material('under', '#2f241d')
     material('visor', '#1c2329'); material('strap', '#4a4f57')
+    material('linen', '#f6f6f2'); material('mask', '#a9cfe4'); material('goggle', '#33506b', 0, 0.2)
     O = []
     add = lambda bm, name, mats, bone=TORSO, style=0, angle=50: (O.append(obj_from_bm(bm, name, CO, mats, bone, style, angle)), O[-1])[1]
 
@@ -98,6 +99,24 @@ def build():
     cut(vis, (0, 1.4, 0.06), (0, 0, -1))
     add(vis, 'helmet.visor', ['visor'], HEAD, HELMET)
 
+    # ---- 廚師：高帽 + 圍裙 ----
+    cap(CHEF, 'chef.hair', 'under', 0.985, 0.62, 1.47)
+    add(loft_bm([(1.545, 0.196, 0.190, 0, -0.022), (1.70, 0.184, 0.178, 0, -0.028)], 10, caps=False), 'chef.band', ['linen'], HEAD, CHEF)
+    add(loft_bm([(1.675, 0.186, 0.180, 0, -0.028), (1.725, 0.232, 0.224, 0, -0.030), (1.80, 0.240, 0.232, 0, -0.034), (1.855, 0.180, 0.174, 0, -0.036), (1.872, 0.07, 0.07, 0, -0.036)], 10), 'chef.puff', ['linen'], HEAD, CHEF)
+    ap = loft_bm([(0.47, 0.190, 0.158, 0, 0.004, 2.5), (0.70, 0.186, 0.146, 0, 0.004, 2.5), (0.99, 0.150, 0.138, 0, 0.004, 2.4)], 12)
+    cut(ap, (0, 0.7, 0.045), (0, 0, -1))
+    add(ap, 'chef.apron', ['linen'], TORSO, CHEF, 40)
+
+    # ---- 無塵衣：連身頭套、護目鏡、口罩、鞋套（衣服顏色跟著上衣） ----
+    add(ellipsoid(0, 1.412, -0.012, 0.232, 0.240, 0.228, 12, 7, 2.3), 'suit.hood', ['shirt'], HEAD, SUIT)
+    add(loft_bm([(1.085, 0.196, 0.142, 0, -0.004, 2.3), (1.17, 0.168, 0.138, 0, -0.006), (1.26, 0.150, 0.142, 0, -0.006)], 10), 'suit.collar', ['shirt'], TORSO, SUIT)
+    gg = loft_bm([(1.372, 0.206, 0.226, 0, -0.004, 2.3), (1.386, 0.222, 0.242, 0, -0.004, 2.3), (1.448, 0.222, 0.242, 0, -0.004, 2.3), (1.462, 0.206, 0.226, 0, -0.004, 2.3)], 12)
+    cut(gg, (0, 1.4, 0.10), (0, 0, -1))
+    add(gg, 'suit.goggle', ['goggle'], HEAD, SUIT)
+    mk = loft_bm([(1.255, 0.120, 0.196, 0, -0.004, 2.3), (1.30, 0.180, 0.232, 0, -0.004, 2.3), (1.365, 0.190, 0.236, 0, -0.004, 2.3)], 12)
+    cut(mk, (0, 1.3, 0.12), (0, 0, -1))
+    add(mk, 'suit.mask', ['mask'], HEAD, SUIT)
+
     # ---- 背包 ----
     add(box_bm(0, 0.93, -0.175, 0.25, 0.32, 0.13, 0.045, 1), 'bag', ['bag'], TORSO, BAG)
     add(box_bm(0, 0.86, -0.248, 0.17, 0.13, 0.04, 0), 'bag.pocket', ['bag'], TORSO, BAG)
@@ -111,6 +130,9 @@ def build():
     O.append(mirror_x(th, 'thigh.R', THIGH_R))
     for o, nm in ((sh, 'shin.R'), (shoe, 'shoe.R'), (sole, 'sole.R')):
         O.append(mirror_x(o, nm, SHIN_R))
+
+    bt = add(box_bm(lx + 0.004, 0.090, 0.040, 0.142, 0.150, 0.272, 0.045, 1), 'suit.boot.L', ['shirt'], SHIN_L, SUIT)
+    O.append(mirror_x(bt, 'suit.boot.R', SHIN_R))
 
     # ---- 手 ----
     up = add(loft_bm([(1.150, 0.034, 0.040, 0.158), (1.118, 0.060, 0.066, 0.178), (1.00, 0.059, 0.063, 0.207), (0.868, 0.057, 0.058, 0.230), (0.850, 0.036, 0.038, 0.232)], 7), 'arm.L', ['shirt'], ARM_L)

@@ -1048,7 +1048,7 @@
     /* ---------- 人（模型、動作都在 actors3d.js；MAXT 是居民上限，另外留位置給機車騎士） ---------- */
     const MAXT = 260, MAXL = 44;
     const hs = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
-    const people = keep(M3.people(T, MAXT + MAXL)), PP = M3.people;
+    const people = keep(M3.people(T, MAXT + MAXL, { camera: api.camera })), PP = M3.people;
     root.add(people.obj);
     const agents = [], free = [];
     for (let i = MAXT - 1; i >= 0; i--) free.push(i);

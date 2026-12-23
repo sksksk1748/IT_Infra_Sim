@@ -16,7 +16,7 @@
   const OHT_Y = 3.2;
 
   M3.fab = (ctx) => {
-    const { api, K, L, root, wx, wz } = ctx;
+    const { api, K, L, root, wx, wz, camL, NEAR } = ctx;
     if (!L.tools) return null;
     const T = api.T, W = L.W, H = L.H;
     const C = (hex) => K.col(hex);
@@ -231,15 +231,11 @@
 
     /* ---------- 操作員（無塵衣）：在主走道與 bay 裡走來走去 ---------- */
     const WALK = 26;
-    const bodyG = geo(new T.CylinderGeometry(0.17, 0.21, 1.0, 10)); bodyG.translate(0, 0.9, 0);
-    const headG = geo(new T.SphereGeometry(0.14, 12, 9)); headG.translate(0, 1.55, 0);
-    const visorG = geo(new T.BoxGeometry(0.2, 0.07, 0.04)); visorG.translate(0, 1.57, 0.12);
-    const devG = geo(new T.BoxGeometry(0.12, 0.17, 0.02)); devG.translate(0, 1.18, 0.26);
-    const suitM = own(K.std('#f4f6f8', { roughness: 0.85 }));
-    const pB = mkInst(bodyG, WALK, suitM, { kind: 'fabop' });
-    const pH = mkInst(headG, WALK, suitM, { kind: 'fabop' });
-    const pV = mkInst(visorG, WALK, own(K.std('#2b3a48', { metalness: 0.4, roughness: 0.3 })), null);
-    const pD = mkInst(devG, WALK, own(new T.MeshBasicMaterial({ color: 0xffffff })), null);
+    const PP = M3.people, people = M3.people(T, WALK, { pick: { kind: 'fabop' }, near: NEAR, camera: api.camera });
+    g.add(people.obj);
+    const pD = mkInst(geo(new T.BoxGeometry(0.12, 0.19, 0.02)), WALK, own(new T.MeshBasicMaterial({ color: 0xffffff })), null);
+    for (let i = 0; i < WALK; i++) pD.setColorAt(i, C('#46e27a'));
+    pD.count = 0;
     const AISLE = 17.5;
     const bayX = L.bays.map((b) => ({ x: b.x0 + 5, y0: b.north ? b.y0 + 1 : b.y0 + 1, y1: b.north ? b.y1 : b.y1 - 1 }));
     const randPt = () => {
@@ -258,7 +254,7 @@
       for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push(d); len += d; }
       return { pts, segs, len, s: 0 };
     }
-    const newWalker = (from) => { const a = from || randPt(); const w = route(a, randPt()); w.v = 0.7 + Math.random() * 0.4; return w; };
+    const newWalker = (from) => { const a = from || randPt(); const w = route(a, randPt()); w.v = 0.7 + Math.random() * 0.4; w.ry = null; w.ph = Math.random() * 6; w.side = 0.22 + Math.random() * 0.4; w.lk = PP.look({ style: 'suit' }); return w; };
     const tmp = [0, 0, 0];
     function posOn(w, out) {
       let d = w.s;
@@ -322,17 +318,26 @@
         while (walkers.length < wantWalk) { const w = newWalker(); w.s = Math.random() * w.len * 0.8; walkers.push(w); }
         if (walkers.length > wantWalk) walkers.length = wantWalk;
         const devC = phone === 'ban' ? (hand > 0 ? DEV.hand : null) : DEV.phone;
-        walkers.forEach((w, i) => {
+        let nd = 0;
+        people.begin(camL);
+        for (let i = 0; i < walkers.length; i++) {
+          let w = walkers[i];
           w.s += w.v * dt * Math.min(speed, 2.5);
-          if (w.s >= w.len) { walkers[i] = newWalker(w.pts[w.pts.length - 1]); return; }
+          if (w.s >= w.len) { const { ry, side, lk } = w; w = walkers[i] = newWalker(w.pts[w.pts.length - 1]); w.ry = ry; w.side = side; w.lk = lk; }
           posOn(w, tmp);
-          dummy.position.set(cw(tmp[0]), 0, cz(tmp[1])); dummy.rotation.set(0, tmp[2], 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-          pB.setMatrixAt(i, dummy.matrix); pH.setMatrixAt(i, dummy.matrix); pV.setMatrixAt(i, dummy.matrix);
-          if (devC) { pD.setMatrixAt(i, dummy.matrix); pD.setColorAt(i, devC); } else { dummy.scale.set(0.001, 0.001, 0.001); dummy.updateMatrix(); pD.setMatrixAt(i, dummy.matrix); }
-        });
-        pB.count = pH.count = pV.count = pD.count = walkers.length;
-        for (const m of [pB, pH, pV, pD]) m.instanceMatrix.needsUpdate = true;
-        if (pD.instanceColor) pD.instanceColor.needsUpdate = true;
+          w.ry = PP.turnTo(w.ry, tmp[2], dt * 7);
+          /* 靠右走，迎面的人才不會互相穿過去 */
+          const x = cw(tmp[0]) - Math.cos(w.ry) * w.side, z = cz(tmp[1]) + Math.sin(w.ry) * w.side;
+          people.add(x, 0, z, w.ry, 1, w.lk, PP.pose(devC ? 'phone' : 'walk', w.s * PP.strideK('walk', 1), t, w.ph));
+          if (!devC) continue;
+          PP.hand(x, 0, z, w.ry, 1, true, tmp);
+          dummy.position.set(tmp[0], tmp[1] + 0.08, tmp[2]); dummy.rotation.set(-0.5, w.ry, 0, 'YXZ'); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          pD.setMatrixAt(nd, dummy.matrix); pD.setColorAt(nd++, devC);
+        }
+        people.end();
+        pD.count = nd;
+        pD.instanceMatrix.needsUpdate = true;
+        pD.instanceColor.needsUpdate = true;
       },
       tip(p) {
         const s = G.S, F = s.fab;
@@ -353,6 +358,7 @@
       },
       dispose() {
         for (const x of tags) x.remove();
+        people.dispose();
         for (const m of mats) m.dispose();
         for (const x of geos) x.dispose();
       },

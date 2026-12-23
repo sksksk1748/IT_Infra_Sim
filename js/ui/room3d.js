@@ -360,21 +360,25 @@
       }
     }
     /* 機房裡的人：尾隨進來的陌生人、半夜打掃的清潔人員、來保養的廠商 */
-    const bodyG = new T.CylinderGeometry(0.9, 1.1, 9.2, 12); bodyG.translate(0, 9.6, 0);
-    const headG = new T.SphereGeometry(1.15, 14, 10); headG.translate(0, 15.6, 0);
-    const people = [0, 1, 2].map(() => {
-      const g = new T.Group();
-      const body = new T.Mesh(bodyG, K.std('#5aa9f0', { roughness: 0.8 }));
-      const head = new T.Mesh(headG, K.std('#e0ac85', { roughness: 0.7 }));
-      g.add(body, head);
-      g.visible = false;
-      g.userData.pick = { kind: 'person' };
-      root.add(g);
-      return { g, body };
-    });
+    const PP = M3.people, people = M3.people(T, 3), SC = 10;   /* 機房的 1 單位 = 10 公分 */
+    root.add(people.obj);
+    const LK = {
+      sneak: PP.look({ style: 'hat', top: '#f0823a', hat: '#2b2f33', bottom: '#2b3238', long: true, bag: 1 }),
+      staff: PP.look({ office: true, top: '#2f3a44' }),
+      clean: PP.look({ style: 'hat', top: '#6d8f5a', hat: '#6d8f5a', bottom: '#51606b' }),
+      vendor: PP.look({ style: 'hat', top: '#3f6f8f', hat: '#f2c14e', bottom: '#2b3238', bag: 0.5 }),
+    };
+    let visitors = [];
     const scrubber = K.box(3.2, 3.4, 4.2, K.std('#e8c547', { roughness: 0.6 }));
     scrubber.visible = false;
     scrubber.userData.pick = { kind: 'person' };
+    {
+      /* 推桿：高度剛好在清潔人員的手上（見 'push' 姿勢） */
+      const grey = K.std('#3a4248', { roughness: 0.7 }), add = (w, h, d, x, y, z) => { const m = K.box(w, h, d, grey); m.position.set(x, y, z); scrubber.add(m); };
+      add(0.45, 0.45, 5.6, -1.7, 6.9, 0);
+      for (const z of [-1.5, 1.5]) add(0.4, 6, 0.4, -1.5, 3.9, z);
+      add(3.8, 0.7, 4.8, 0.2, -1.3, 0);
+    }
     root.add(scrubber);
     let visitSig = '';
     function syncPeople() {
@@ -386,24 +390,21 @@
         if (inc.type === 'tailgate') {
           const ri = rackInfo.find((x) => x.id === d.rack);
           const at = ri && d.planted ? [ri.p.x + 2, ri.p.z + ri.p.dir * (R.D / 2 + 2.5)] : [(DOOR.x0 + DOOR.x1) / 2 - 3, ROOM.z0 + DOOR.depth + 3];
-          want.push({ x: at[0], z: at[1], col: '#f0823a', ry: 0 });
-          if (!d.planted) want.push({ x: at[0] + 3, z: at[1] + 1, col: '#2f3a44', ry: 0 });
+          /* 已經在機櫃動手腳：面向機櫃；剛溜進來：跟在員工後面 */
+          want.push({ x: at[0], z: at[1], who: 'sneak', kind: d.planted ? 'fix' : '', ry: d.planted ? (ri.p.dir > 0 ? Math.PI : 0) : 0.5 });
+          if (!d.planted) want.push({ x: at[0] + 5.5, z: at[1] + 4, who: 'staff', kind: 'wait', ry: 0.2 });
         } else if (inc.type === 'cleaner') {
           const ri = rackInfo.find((x) => x.id === d.rack);
-          if (ri) { const bz = ri.p.z - ri.p.dir * (R.D / 2 + 3); want.push({ x: ri.p.x - 2, z: bz, col: d.who === 'vendor' ? '#3f6f8f' : '#6d8f5a', ry: 0 }); if (d.who !== 'vendor') scrub = [ri.p.x + 2.2, bz]; }
+          if (ri) { const bz = ri.p.z - ri.p.dir * (R.D / 2 + 3); const v = d.who === 'vendor'; want.push({ x: ri.p.x - 2, z: bz, who: v ? 'vendor' : 'clean', kind: v ? 'fix' : 'push', ry: v ? (ri.p.dir > 0 ? 0 : Math.PI) : Math.PI / 2 }); if (!v) scrub = [ri.p.x + 3.6, bz]; }
         } else if (inc.type === 'vendor' && (d.done && s.time < (d.doneAt || 0) || d.perm)) {
           const fi = facInfo.find((x) => ['ups', 'cooling'].includes(CAT.room[x.r.model].kind) && x.g.visible && !x.plain);
-          if (fi) { want.push({ x: fi.g.position.x + 6, z: fi.g.position.z + 4, col: '#3f6f8f', ry: 0 }); if (!d.bad && !d.perm) want.push({ x: fi.g.position.x + 9, z: fi.g.position.z + 5, col: '#2f3a44', ry: 0 }); }
+          if (fi) { want.push({ x: fi.g.position.x + 6, z: fi.g.position.z + 4, who: 'vendor', kind: 'fix', ry: Math.atan2(-6, -4) }); if (!d.bad && !d.perm) want.push({ x: fi.g.position.x + 11, z: fi.g.position.z + 6, who: 'staff', kind: 'talk', ry: Math.atan2(-5, -2) }); }
         }
       }
       const sig = JSON.stringify(want) + JSON.stringify(scrub);
       if (sig === visitSig) return;
       visitSig = sig;
-      people.forEach((p, i) => {
-        const w = want[i];
-        p.g.visible = !!w;
-        if (w) { p.g.position.set(w.x, 0, w.z); p.body.material.color.copy(C(w.col)); }
-      });
+      visitors = want.slice(0, 3);
       scrubber.visible = !!scrub;
       if (scrub) scrubber.position.set(scrub[0], 1.7, scrub[1]);
     }
@@ -880,6 +881,9 @@
       sync,
       animating: () => true,
       tick(dt, t) {
+        people.begin(null);
+        visitors.forEach((w, i) => people.add(w.x, 0, w.z, w.ry, SC, LK[w.who], PP.pose(w.kind, 0, t, i * 2)));
+        people.end();
         air.tick(dt);
         tickCables(t);
         tickFx(dt, t);
@@ -976,7 +980,7 @@
         offTheme();
         for (const t of [...tags.racks, ...tags.fac, tags.alert, exitTags.riser, exitTags.isp, accTag]) t.remove();
         for (const m of accMats) m.dispose();
-        bodyG.dispose(); headG.dispose();
+        people.dispose();
         for (const m of cabMats.values()) m.dispose();
       },
     };

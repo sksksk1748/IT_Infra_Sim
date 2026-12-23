@@ -9,10 +9,9 @@
   const U = G.U, M3 = G.M3;
   if (!M3) return;
   const noop = () => {};
-  const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65'];
 
   M3.restroom = (ctx) => {
-    const { api, K, L, fid, root, wx, wz, batch } = ctx;
+    const { api, K, L, fid, root, wx, wz, batch, camL, NEAR } = ctx;
     if (!L.wc) return null;
     const T = api.T, W = L.W, H = L.H;
     const C = (hex) => K.col(hex);
@@ -138,23 +137,19 @@
     g.add(gwG);
 
     /* ---------- 清潔人員：推著清潔車，進去打掃時車子停在門口、放一個「小心地滑」 ---------- */
-    const uniM = own(K.std('#4fae9f', { metalness: 0, roughness: 0.85 }));
-    const bodyG = geo(new T.CylinderGeometry(0.16, 0.2, 0.9, 10)); bodyG.translate(0, 0.95, 0);
-    const headG = geo(new T.SphereGeometry(0.12, 12, 9)); headG.translate(0, 1.54, 0);
-    const capG = geo(new T.CylinderGeometry(0.125, 0.125, 0.06, 12)); capG.translate(0, 1.64, 0);
-    const mopG = geo(new T.CylinderGeometry(0.015, 0.015, 1.35, 6));
+    const PP = M3.people, rnd = PP.seeded(7000 + L.W * 31 + fid.length * 7 + (parseInt(fid, 10) || 0));
+    const people = M3.people(T, 3, { pick: { kind: 'cleaner' }, near: NEAR, camera: api.camera });
+    g.add(people.obj);
+    const mopG = geo(new T.CylinderGeometry(0.015, 0.015, 1.35, 6)); mopG.translate(0, 0.675, 0);   /* 原點在拖把頭 */
     const cartM = own(K.std('#6f7d86', { metalness: 0.3, roughness: 0.6 })), bucketM = own(K.std('#e8c547', { roughness: 0.5 }));
     const signM = own(K.std('#f2c230', { roughness: 0.5 }));
-    const crews = [];
+    const crews = [], hv = [0, 0, 0], mopP = new T.Vector3(), mopD = new T.Vector3(), UP = new T.Vector3(0, 1, 0);
     for (let i = 0; i < 3; i++) {
       const p = new T.Group();
-      const body = new T.Mesh(bodyG, uniM), head = new T.Mesh(headG, own(K.std(SKIN[i % SKIN.length], { metalness: 0, roughness: 0.7 }))), cap = new T.Mesh(capG, uniM);
       const mop = new T.Mesh(mopG, K.std('#c9d1d6', { metalness: 0.6, roughness: 0.4 }));
       mats.push(mop.material);
-      mop.position.set(0.28, 0.66, 0.28); mop.rotation.x = 0.5;
       const mopHead = kbox(0.34, 0.05, 0.12, own(K.std('#e9e6df', { roughness: 0.9 })));
-      mopHead.position.set(0.28, 0.03, 0.6);
-      p.add(body, head, cap, mop, mopHead);
+      p.add(mop, mopHead);
       p.userData.pick = { kind: 'cleaner', i };
       const cart = new T.Group();
       const cb = kbox(0.5, 0.7, 0.85, cartM); cb.position.y = 0.45;
@@ -167,7 +162,7 @@
       sign.userData.pick = { kind: 'wetsign' };
       p.visible = cart.visible = sign.visible = false;
       g.add(p, cart, sign);
-      crews.push({ p, cart, sign, k: null });
+      crews.push({ p, mop, mopHead, cart, sign, x: null, z: 0, ry: null, gait: 0, lk: PP.look({ rnd, style: 'hat', top: '#4fae9f', hat: '#4fae9f', bottom: '#51606b' }) });
     }
 
     /* ---------- 漏水：地上的積水（被發現後才畫得出來） ---------- */
@@ -238,18 +233,19 @@
       },
       tick(dt, t) {
         const s = G.S, list = Rest.crewAt(fid);
+        people.begin(camL);
         for (let i = 0; i < crews.length; i++) {
           const cr = crews[i], c = list[i], w = c && WC[c.k];
           const on = !!(w && Rest.dayShift(s.time));
-          cr.p.visible = cr.cart.visible = on;
-          cr.sign.visible = on && s.time >= c.start;
-          if (!on) continue;
+          cr.cart.visible = on;
+          cr.p.visible = cr.sign.visible = on && s.time >= c.start;
+          if (!on) { cr.x = null; continue; }
           const dir = outDir(w), dx = wx(w.door[0]), dz = wz(w.door[1]);
           const r = inner(w);
           if (s.time < c.start) {
             /* 推著清潔車走到門口 */
-            cr.p.position.set(dx - 0.35, 0, dz + dir * 1.25);
-            cr.p.rotation.y = dir < 0 ? 0 : Math.PI;
+            people.add(dx - 0.35, 0, dz + dir * 1.3, dir < 0 ? Math.PI : 0, 1, cr.lk, PP.pose('push', 0, t, i), i);
+            cr.x = null;
             cr.cart.position.set(dx - 0.35, 0, dz + dir * 1.95);
             cr.cart.rotation.y = 0;
           } else {
@@ -259,20 +255,31 @@
             if (w.k === 'M') { px = r.x0 + 1.95; pz = (r.z0 + 1.6 + r.z1 - 0.5) / 2 + ph * 0.9; ry = v > 0 ? 0 : Math.PI; }
             else if (w.k === 'F') { px = (r.x0 + r.x1) / 2 + ph * 1.5; pz = r.z0 + 1.35; ry = v > 0 ? Math.PI / 2 : -Math.PI / 2; }
             else { px = (r.x0 + r.x1) / 2 - 0.1; pz = (r.z0 + r.z1) / 2 + 0.35 + ph * 0.3; ry = Math.PI; }
-            cr.p.position.set(px, 0, pz);
-            cr.p.rotation.y = ry + Math.sin(t * 3.2 + i) * 0.35;
+            if (cr.x === null) { cr.x = px; cr.z = pz; cr.ry = null; }
+            cr.gait += Math.hypot(px - cr.x, pz - cr.z) * PP.strideK('walk', 1);
+            cr.x = px; cr.z = pz;
+            cr.ry = PP.turnTo(cr.ry, ry, dt * 5);
+            people.add(px, 0, pz, cr.ry, 1, cr.lk, PP.pose('mop', cr.gait, t, i), i);
+            /* 拖把：從地上的拖把頭穿過右手，左右來回拖 */
+            PP.hand(px, 0, pz, cr.ry, 1, true, hv);
+            const sw = -0.1 + 0.28 * Math.sin(t * 3.2 + i), fw = 0.82, c0 = Math.cos(cr.ry), s0 = Math.sin(cr.ry);
+            mopP.set(px + sw * c0 + fw * s0, 0.05, pz - sw * s0 + fw * c0);
+            cr.mop.position.copy(mopP);
+            cr.mop.quaternion.setFromUnitVectors(UP, mopD.set(hv[0], hv[1], hv[2]).sub(mopP).normalize());
+            cr.mopHead.position.set(mopP.x, 0.03, mopP.z); cr.mopHead.rotation.y = cr.ry;
             cr.cart.position.set(dx + 0.75, 0, dz + dir * 1.05);
             cr.cart.rotation.y = Math.PI / 2;
             cr.sign.position.set(dx - 0.7, 0.31, dz + dir * 0.95);
           }
         }
+        people.end();
       },
       tip(p) {
         const w = wcAt(p.pt);
         if (p.kind === 'iotgw') return ['IoT 閘道器（智慧廁所）', iotOk ? '✓ 感測器資料經 MQTT 送到 IoT 管理平台' : `⚠ ${Rest.iotWhy(fid)}`, `接在 IDF 的接入交換器上：佔 1 個埠、PoE ${G.CAT.rest.iotGw.poe} W`, G.S.fw.iotVlan ? '在 IoT 獨立網段（VLAN 600）：和員工電腦隔開' : '還在員工內網：建議開啟 IoT 獨立網段'];
         if (p.kind === 'wcsensor') return ['人流計數器（門口上方）', '紅外線 / ToF 只算進出人數，不拍影像——廁所裡不能裝攝影機', iotOk ? '✓ 用使用人次推估衛生紙與清潔需求' : '⚠ 資料送不到 IoT 平台'];
         if (p.kind === 'cleaner') {
-          const c = Rest.crewAt(fid)[p.i];
+          const c = Rest.crewAt(fid)[p.i === undefined ? p.inst : p.i];   /* 點到人是 inst、點到清潔車是 i */
           return ['清潔人員', c ? `${Rest.RM[c.k].name}：${G.S.time < c.start ? '推著清潔車走過來' : '正在打掃、補衛生紙與洗手乳'}` : '巡廁所中', iotOk ? '智慧廁所：哪一間需要就先去哪一間' : '沒有感測器：照固定路線一間一間巡', `全大樓白班 ${G.S.rest.staff} 人（建議 ${Rest.recommend()} 人）`];
         }
         if (p.kind === 'wetsign') return ['「小心地滑」告示牌', '拖完地還沒乾：清潔中'];
@@ -283,6 +290,7 @@
       kinds: ['wc', 'wcsign', 'wcsensor', 'iotgw', 'cleaner', 'wetsign', 'leak'],
       dispose() {
         for (const x of tags) x.remove();
+        people.dispose();
         for (const m of mats) m.dispose();
         for (const x of geos) x.dispose();
       },

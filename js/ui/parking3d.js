@@ -11,8 +11,6 @@
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
   const CAR = ['#f2f3f3', '#c8ccd0', '#2a2e33', '#8d949a', '#f2f3f3', '#1f3552', '#c0392b', '#d8d2c4', '#5b6770', '#f2f3f3', '#3b4a3f', '#7b1f24'];
   const BIKE = ['#f2f3f3', '#c8ccd0', '#2a2e33', '#c0392b', '#3f6f8f', '#e8c547', '#8fb3c9', '#f2f3f3', '#6d8f5a'];
-  const SHIRT = ['#5aa9f0', '#e8e4dc', '#43c59e', '#f2c14e', '#8f7cf0', '#e86fa8', '#2f3a44', '#c85a4a', '#9aa7ad', '#3f6f8f'];
-  const SKIN = ['#f1c9a5', '#e0ac85', '#c68b65', '#8d5a3f', '#f6d7bd'];
   const noop = () => {};
   const RAMP_H = 3.2;
 
@@ -25,7 +23,7 @@
   };
 
   M3.parking = (ctx) => {
-    const { api, K, fx, L, fid, root, wx, wz, batch } = ctx;
+    const { api, K, fx, L, fid, root, wx, wz, batch, camL, NEAR, solid } = ctx;
     const T = api.T, TY = L.T, W = L.W, H = L.H;
     const f = G.BLD.byId[fid], ft = G.FT[f.type];
     const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? TY.EXT : L.type[y * W + x]);
@@ -229,37 +227,77 @@
 
     /* ---------- 走向電梯廳的人：手機亮綠燈 = 打卡成功，紅燈 = 失敗 ---------- */
     const WALK = 40;
-    const standBody = new T.CylinderGeometry(0.17, 0.21, 0.92, 10); standBody.translate(0, 0.96, 0);
-    const standHead = new T.SphereGeometry(0.12, 12, 9); standHead.translate(0, 1.56, 0);
-    const phoneG = new T.BoxGeometry(0.09, 0.15, 0.02); phoneG.translate(0, 1.3, 0.24);
-    geos.push(standBody, standHead, phoneG);
-    const pB = mkInst(standBody, WALK, own(K.std('#ffffff', { roughness: 0.8 })), { kind: 'walker' });
-    const pH = mkInst(standHead, WALK, own(K.std('#ffffff', { roughness: 0.7 })), { kind: 'walker' });
-    const pP = mkInst(phoneG, WALK, own(new T.MeshBasicMaterial({ color: 0xffffff })), null);
-    for (let i = 0; i < WALK; i++) {
-      pB.setColorAt(i, C(SHIRT[Math.floor(hash(i * 3.3 + 4) * SHIRT.length)]));
-      pH.setColorAt(i, C(SKIN[Math.floor(hash(i * 1.7 + 5) * SKIN.length)]));
-      pP.setColorAt(i, C('#3fe07a'));
+    const PP = M3.people, people = M3.people(T, WALK, { pick: { kind: 'walker' }, near: NEAR, camera: api.camera });
+    g.add(people.obj);
+    const phoneG = new T.BoxGeometry(0.1, 0.17, 0.02);
+    geos.push(phoneG);
+    const phones = mkInst(phoneG, WALK, own(new T.MeshBasicMaterial({ color: 0xffffff })), null);
+    for (let i = 0; i < WALK; i++) phones.setColorAt(i, C('#3fe07a'));
+    phones.count = 0;
+    /* 走路的路線：照平面圖從電梯口往外算出每一格該往哪裡走，繞開牆、柱子、車格、機車格和沙發；靠近障礙物的格子成本高一點，人就不會貼著牆走 */
+    const lobbyIn = [wx(35) + 0.5, wz(24)];
+    const free = (x, z) => {
+      const cx = Math.round(x + W / 2 - 0.5), cy = Math.round(z + H / 2 - 0.5), k = at(cx, cy);
+      return (k === TY.OPEN || k === TY.LOBBY) && !solid.some((b) => x > b[0] - 0.25 && x < b[2] + 0.25 && z > b[1] - 0.25 && z < b[3] + 0.25);
+    };
+    const roomy = (x, z, r) => free(x - r, z - r) && free(x + r, z - r) && free(x - r, z + r) && free(x + r, z + r);
+    const next = new Int32Array(W * H).fill(-1);
+    {
+      const cost = new Float32Array(W * H).fill(Infinity), open = new Uint8Array(W * H), tight = new Uint8Array(W * H);
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { open[y * W + x] = free(wx(x), wz(y)) ? 1 : 0; tight[y * W + x] = roomy(wx(x), wz(y), 0.8) ? 0 : 1; }
+      const goal = 24 * W + 38, q = [goal];
+      cost[goal] = 0; next[goal] = goal;
+      while (q.length) {
+        const a = q.shift(), ax = a % W, ay = (a - ax) / W;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const b = a + dy * W + dx;
+          if (b === a || !open[b] || !open[ay * W + ax + dx] || !open[(ay + dy) * W + ax]) continue;
+          const c = cost[a] + (dx && dy ? 1.414 : 1) * (tight[b] ? 1.6 : 1);
+          if (c < cost[b] - 1e-4) { cost[b] = c; next[b] = a; q.push(b); }
+        }
+      }
     }
-    pB.count = pH.count = pP.count = 0;
-    const lobbyDoor = [wx(35) + 0.5, wz(27) + 1.2], lobbyIn = [wx(35) + 0.5, wz(24)];
-    const aisleZ = [wz(8) + 0.5, wz(25) + 0.5];
+    /** 兩點之間能不能直直走過去（人有半個肩膀寬） */
+    const clear = (a, b) => {
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25);
+      for (let i = 0; i <= n; i++) if (!roomy(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, 0.22)) return false;
+      return true;
+    };
+    /** 從停車的地方走到電梯口的折線；走不到就回傳 null */
+    function routeFrom(sx, sz) {
+      let c = Math.round(sz + H / 2 - 0.5) * W + Math.round(sx + W / 2 - 0.5);
+      if (next[c] < 0) return null;
+      const raw = [[sx, sz]];
+      for (let n = 0; next[c] !== c && n < 400; n++) { c = next[c]; raw.push([wx(c % W), wz(Math.floor(c / W))]); }
+      raw.push([wx(36.6) + Math.floor(Math.random() * 3) * 1.75, wz(23) - 0.1]);
+      /* 拉直：能直接走到的中間點都省略 */
+      const pts = [raw[0]];
+      for (let i = 0; i < raw.length - 1;) { let j = Math.min(raw.length - 1, i + 30); while (j > i + 1 && !clear(raw[i], raw[j])) j--; pts.push(raw[j]); i = j; }
+      /* 每個人在轉彎處錯開一點，才不會排成一條線 */
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = [pts[i][0] + (Math.random() - 0.5) * 1.6, pts[i][1] + (Math.random() - 0.5) * 1.6];
+        if (clear(pts[i - 1], p) && clear(p, pts[i + 1])) pts[i] = p;
+      }
+      return pts;
+    }
     const walkers = [];
     const PH_OK = C('#3fe07a'), PH_BAD = C('#ff4a3d'), PH_IDLE = C('#9fd8ff');
     function newWalker(toLobby) {
       /* 從停好的車 / 機車出發（或從電梯廳走回去取車） */
       const useBike = hash(Math.random() * 999) < 0.45 && bikeSlots.length;
-      let sx, sz;
-      if (useBike) { const s = bikeSlots[Math.floor(Math.random() * bikeSlots.length)]; sx = s.x; sz = s.z + 1.3; }
-      else { const sp = L.spaces[Math.floor(Math.random() * L.spaces.length)]; sx = (wx(sp.x0) + wx(sp.x1)) / 2 + 1.2; sz = sp.dir === 'N' ? wz(sp.y1) + 1 : wz(sp.y0) - 1; }
-      const az = Math.abs(sz - aisleZ[0]) < Math.abs(sz - aisleZ[1]) ? aisleZ[0] : aisleZ[1];
-      /* 北邊車道的人繞過核心筒西側走到電梯廳門口 */
-      const pts = az === aisleZ[0] ? [[sx, sz], [sx, az], [wx(27), az], [wx(27), lobbyDoor[1]], lobbyDoor, lobbyIn] : [[sx, sz], [sx, az], [lobbyDoor[0], az], lobbyDoor, lobbyIn];
+      let pts = null;
+      for (let n = 0; !pts && n < 8; n++) {
+        let sx, sz;
+        if (useBike) { const s = bikeSlots[Math.floor(Math.random() * bikeSlots.length)]; sx = s.x; sz = s.z + (free(s.x, s.z + 1.4) ? 1.4 : -1.4); }
+        else { const sp = L.spaces[Math.floor(Math.random() * L.spaces.length)]; sx = (wx(sp.x0) + wx(sp.x1)) / 2 + 1.2; sz = sp.dir === 'N' ? wz(sp.y1) + 1 : wz(sp.y0) - 1; }
+        pts = routeFrom(sx, sz);
+      }
+      if (!pts) pts = [[lobbyIn[0], lobbyIn[1] + 1], lobbyIn.slice()];
       if (!toLobby) pts.reverse();
       const segs = [];
       let len = 0;
       for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push(d); len += d; }
-      return { pts, segs, len, s: 0, v: 1.15 + Math.random() * 0.4, ok: Math.random() < clockOk, clocked: false };
+      return { pts, segs, len, s: 0, lk: PP.look({ office: true, bag: 0.45 }), ry: null, chat: Math.random() < 0.2, ph: Math.random() * 6, v: 1.15 + Math.random() * 0.4, ok: Math.random() < clockOk, clocked: false };
     }
     function posOn(w, out) {
       let d = w.s;
@@ -369,19 +407,27 @@
         while (walkers.length < want) { const w = newWalker(toLobby); w.s = Math.random() * w.len * 0.8; walkers.push(w); }
         if (walkers.length > want) walkers.length = want;
         const win = G.Net.clockWindow(s.time);
-        walkers.forEach((w, i) => {
+        let np = 0;
+        people.begin(camL);
+        for (let i = 0; i < walkers.length; i++) {
+          let w = walkers[i];
           w.s += w.v * dt * Math.min(speed, 2.5);
-          if (w.s >= w.len) { walkers[i] = newWalker(toLobby); return; }
+          if (w.s >= w.len) w = walkers[i] = newWalker(toLobby);
           posOn(w, tmp);
-          dummy.position.set(tmp[0], 0, tmp[1]); dummy.rotation.set(0, tmp[2], 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-          pB.setMatrixAt(i, dummy.matrix); pH.setMatrixAt(i, dummy.matrix); pP.setMatrixAt(i, dummy.matrix);
-          /* 快到電梯廳時打卡：成功亮綠燈、失敗亮紅燈 */
-          const near = toLobby ? w.s > w.len * 0.55 : w.s < w.len * 0.3;
-          pP.setColorAt(i, !win || !near ? PH_IDLE : w.ok && up ? PH_OK : (Math.sin(t * 9 + i) > 0 ? PH_BAD : PH_IDLE));
-        });
-        pB.count = pH.count = pP.count = walkers.length;
-        pB.instanceMatrix.needsUpdate = pH.instanceMatrix.needsUpdate = pP.instanceMatrix.needsUpdate = true;
-        if (pP.instanceColor) pP.instanceColor.needsUpdate = true;
+          w.ry = PP.turnTo(w.ry, tmp[2], dt * 9);
+          /* 快到電梯廳時拿出手機打卡：成功亮綠燈、失敗閃紅燈；其他人偶爾邊走邊滑手機 */
+          const near = toLobby ? w.s > w.len * 0.55 : w.s < w.len * 0.3, clock = win && near;
+          people.add(tmp[0], 0, tmp[1], w.ry, 1, w.lk, PP.pose(clock || w.chat ? 'phone' : 'walk', w.s * PP.strideK('walk', 1), t, w.ph));
+          if (!clock && !w.chat) continue;
+          PP.hand(tmp[0], 0, tmp[1], w.ry, 1, true, tmp);
+          dummy.position.set(tmp[0], tmp[1] + 0.07, tmp[2]); dummy.rotation.set(-0.5, w.ry, 0, 'YXZ'); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          phones.setMatrixAt(np, dummy.matrix);
+          phones.setColorAt(np++, !clock ? PH_IDLE : w.ok && up ? PH_OK : (Math.sin(t * 9 + i) > 0 ? PH_BAD : PH_IDLE));
+        }
+        people.end();
+        phones.count = np;
+        phones.instanceMatrix.needsUpdate = true;
+        phones.instanceColor.needsUpdate = true;
       },
       tip(p) {
         const st = G.R.sim && G.R.sim.floors[fid];
@@ -397,6 +443,7 @@
       },
       dispose() {
         for (const x of tags) x.remove();
+        people.dispose();
         for (const m of mats) m.dispose();
         for (const x of geos) x.dispose();
       },
