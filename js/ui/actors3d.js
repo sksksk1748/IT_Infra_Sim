@@ -34,6 +34,8 @@
     g.setIndex(new T.BufferAttribute(d.idx, 1));
     return g;
   }
+  /** 別的場景（晶圓廠機台）拿單一模型的網格來用 */
+  M3.modelGeo = (T, name) => geometry(T, decode(name));
   /** 把幾個零件合併成一個網格：[{d, at:[x, y, z], flip}]，flip = 繞 y 轉 180 度 */
   function merge(list) {
     let nv = 0, ni = 0;

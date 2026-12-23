@@ -676,7 +676,7 @@
         v.needs = true;
       }, { passive: false });
     }
-    M3.load().then(() => {
+    Promise.all([M3.load(), ...(opts.needs || []).map(M3.asset)]).then(() => {
       const T = M3.T();
       try { v.renderer = makeRenderer(canvas, false); } catch (e) { msg.textContent = '這個瀏覽器無法使用 WebGL，請切回 2D 檢視。'; return; }
       v.env = makeEnv(v.renderer);

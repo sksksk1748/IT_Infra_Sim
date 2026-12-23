@@ -16,7 +16,7 @@
   const noop = () => {};
 
   /** opts: { height, fid, sel() → { ap, tool, layer, apModel }, onAp(id | null), onPlace(x, y), onInc() } */
-  M3.floor = (opts) => M3.stage({ height: opts.height, label: `${opts.fid} 樓層 3D`, fov: 34, pitchMin: 0.2, create: (api) => createFloor(api, opts) });
+  M3.floor = (opts) => M3.stage({ height: opts.height, label: `${opts.fid} 樓層 3D`, fov: 34, pitchMin: 0.2, needs: G.FT[G.BLD.byId[opts.fid].type].fab ? [M3.FAB_ASSET] : [], create: (api) => createFloor(api, opts) });
 
   function createFloor(api, opts) {
     const T = api.T, K = M3.kit, fx = M3.fx, UI = G.UI;

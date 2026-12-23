@@ -211,7 +211,7 @@ def pack(objs, dist=0.5, strength=0.7, ground=True, extra=()):
                 k = keys.get(key)
                 if k is None:
                     k = keys[key] = len(V)
-                    ao = 1 - (1 - ambient(bvh, c, n, dist)) * strength
+                    ao = 1 if slot >= 10 else 1 - (1 - ambient(bvh, c, n, dist)) * strength   # 自己會亮的不必算陰影
                     V.append((g, gn, (255, 255, 255) if 0 < slot < 8 else rgb, ao, p['bone'], slot, p['style']))
                 idx.append(k)
     size = max(abs(x) for v in V for x in v[0])
@@ -230,12 +230,13 @@ def pack(objs, dist=0.5, strength=0.7, ground=True, extra=()):
     return {'v': len(V), 't': len(idx) // 3, 'size': round(size, 5), 'pos': b64(pos), 'nor': b64(nor), 'col': b64(col), 'info': b64(info), 'idx': b64(ix)}
 
 
-def write_js(path, assets):
-    lines = ['/* 由 tools/blender/build.py 產生，請勿手動修改；要改模型就改腳本再重新匯出 */', '(function (G) {', "  'use strict';", '  G.MODELS = {']
+def write_js(path, assets, script='build.py', extend=False):
+    """extend：加進已經載入的 G.MODELS，不蓋掉別的模型"""
+    lines = [f'/* 由 tools/blender/{script} 產生，請勿手動修改；要改模型就改腳本再重新匯出 */', '(function (G) {', "  'use strict';", '  G.MODELS = Object.assign(G.MODELS || {}, {' if extend else '  G.MODELS = {']
     for name, a in assets.items():
         body = ', '.join(f'{k}: {json.dumps(v)}' for k, v in a.items())
         lines.append(f'    {name}: {{ {body} }},')
-    lines += ['  };', '})(window.G = window.G || {});', '']
+    lines += ['  });' if extend else '  };', '})(window.G = window.G || {});', '']
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(lines))
 

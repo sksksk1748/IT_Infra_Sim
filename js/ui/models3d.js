@@ -26,6 +26,15 @@
     return loadP;
   };
   M3.T = () => T;
+  /** 比較大的模型檔（js/assets 底下），要用到的場景才載入；用 <script> 載入，直接雙擊 index.html 開啟時也能用 */
+  const assets = {};
+  M3.asset = (url) => assets[url] || (assets[url] = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = url;
+    s.onload = resolve;
+    s.onerror = () => { delete assets[url]; s.remove(); reject(new Error('無法下載 3D 模型檔')); };
+    document.head.appendChild(s);
+  }));
 
   /* ---------- 小工具 ---------- */
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };

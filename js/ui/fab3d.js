@@ -1,5 +1,5 @@
 /* 3D 晶圓廠無塵室（第十章）
- * - 製程機台：依製程區上色的色帶、朝走道的操作螢幕與晶圓盒上下貨口（load port），頂上的三色警示燈 = 狀態
+ * - 製程機台：每一型有自己的外形，看得到裡面最有代表性的結構（fabtools3d.js）；色帶 = 製程區，頂上的三色警示燈 = 狀態
  *   （綠 = 自動化生產、黃 = 人工操作 / 等待、紅 = 停機或中毒）；還沒進廠的位置是地上的黃色膠帶框
  * - 天花板的天車（OHT）軌道與天車，吊著晶圓盒（FOUP）在各 bay 之間搬運；產線停了天車就停
  * - 黃光區的黃色燈光（曝光製程怕一般光線）、穿無塵衣的操作員（手上是公司配發、沒有相機的手持裝置）
@@ -12,7 +12,6 @@
   if (!M3) return;
   const noop = () => {};
   const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  const HGT = { scanner: 2.7, track: 2.1, etch: 2.3, cvd: 2.4, pvd: 2.4, ald: 2.3, furnace: 3.1, rtp: 1.9, implant: 2.6, cmp: 2.1, wet: 1.9, cdsem: 2.1, thick: 1.7, overlay: 1.9, inspect: 2.2, stocker: 3.3 };
   const OHT_Y = 3.2;
 
   M3.fab = (ctx) => {
@@ -45,22 +44,15 @@
     const tools = L.tools, N = tools.length;
     const TG = tools.map((t) => {
       const x = (wx(t.x0) + wx(t.x1)) / 2, z = (wz(t.y0) + wz(t.y1)) / 2;
-      const w = t.x1 - t.x0 + 1 - 0.3, d = t.y1 - t.y0 + 1 - 0.3;
-      return { t, x, z, w, d, h: HGT[t.type] || 2.2, face: t.side === 'W' ? 1 : -1 };
+      const len = t.y1 - t.y0 + 1, w = t.x1 - t.x0 + 1 - 0.3, d = len - 0.3;
+      return { t, x, z, w, d, type: t.type, narrow: len < 3, long: len > 3, face: t.side === 'W' ? 1 : -1, color: CAT.fab.areas[CAT.fab.types[t.type].area].color };
     });
-    const bodyM = mkInst(unit, N, own(K.std('#ffffff', { metalness: 0.25, roughness: 0.45 })), { kind: 'tool' });
-    const bandM = mkInst(unit, N, own(K.std('#ffffff', { metalness: 0.1, roughness: 0.6 })), { kind: 'tool' });
-    const scrM = mkInst(unit, N, own(new T.MeshBasicMaterial({ color: 0xffffff })), { kind: 'tool' });
-    const portM = mkInst(unit, N * 2, own(K.std('#c3c9ce', { metalness: 0.45, roughness: 0.4 })), null);
+    const spurs = L.oht.filter((r) => !r.main), main = L.oht.find((r) => r.main), NV = spurs.length + 3;
+    const TL = M3.fabTools({ T, K }, TG, NV);
+    g.add(TL.obj);
     const lampM = mkInst(geo(new T.CylinderGeometry(0.08, 0.08, 0.13, 10)), N * 3, own(new T.MeshBasicMaterial({ color: 0xffffff })), null);
     const poleM = mkInst(unit, N, own(K.std('#5a6167', { metalness: 0.5 })), null);
     const decalM = mkInst(unit, N, own(K.std('#e8c547', { roughness: 0.8 })), { kind: 'slot' });
-    TG.forEach((q, i) => {
-      const area = CAT.fab.areas[CAT.fab.types[q.t.type].area];
-      bodyM.setColorAt(i, C(q.t.type === 'stocker' ? '#cfd5da' : q.t.type === 'scanner' || q.t.type === 'implant' ? '#e6e9ec' : '#f1f3f5'));
-      bandM.setColorAt(i, C(area.color));
-      scrM.setColorAt(i, C('#1a2228'));
-    });
     const LAMP = { g: [C('#1f5b36'), C('#46e27a')], y: [C('#5e4a14'), C('#ffcf3a')], r: [C('#5a1f1c'), C('#ff4d3d')] };
     const SCR = { off: C('#1a2228'), on: C('#8fd3ff'), red: C('#ff4a3d'), amber: C('#f0a63a') };
     let toolSig = '', blinkIdx = [];
@@ -74,36 +66,33 @@
         const x = F.tools[i];
         const here = x && x.st !== 'coming';
         if (!here) {
-          [bodyM, bandM, scrM, poleM].forEach((m) => hide(m, i));
-          hide(portM, i * 2); hide(portM, i * 2 + 1);
+          TL.set(i, { here: false, run: false, screen: SCR.off });
+          hide(poleM, i);
           for (let k = 0; k < 3; k++) hide(lampM, i * 3 + k);
           setM(decalM, i, q.x, 0.012, q.z, q.w, 0.02, q.d);
           return;
         }
         hide(decalM, i);
-        setM(bodyM, i, q.x, q.h / 2, q.z, q.w, q.h, q.d);
-        setM(bandM, i, q.x, q.h * 0.74, q.z, q.w + 0.03, 0.2, q.d + 0.03);
-        setM(scrM, i, q.x + q.face * (q.w / 2 + 0.012), 1.45, q.z - q.d * 0.22, 0.02, 0.36, Math.min(0.55, q.d * 0.3));
-        setM(portM, i * 2, q.x + q.face * (q.w / 2 + 0.2), 0.95, q.z + q.d * 0.12, 0.38, 0.32, 0.42);
-        setM(portM, i * 2 + 1, q.x + q.face * (q.w / 2 + 0.2), 0.95, q.z + q.d * 0.36, 0.38, 0.32, 0.42);
-        const lx = q.x + q.face * (q.w / 2 - 0.18), lz = q.z + q.d / 2 - 0.22;
-        setM(poleM, i, lx, q.h + 0.06, lz, 0.04, 0.12, 0.04);
+        const [lx, h, lz] = TL.lamp(i);
+        setM(poleM, i, lx, h + 0.06, lz, 0.04, 0.12, 0.04);
         /* 三色燈：下綠、中黃、上紅 */
-        let on = null, blink = false, scr = SCR.off;
+        let on = null, blink = false, scr = SCR.off, run = false;
         if (x.down) { on = 'r'; blink = true; scr = SCR.red; }
         else if (x.st === 'online') {
           const inf = Fab.info(i);
+          run = inf.run;
           if (!inf.run) { on = 'r'; scr = SCR.amber; } else if (inf.eapOk) { on = 'g'; scr = SCR.on; } else { on = 'y'; scr = SCR.on; }
         } else if (x.st === 'install') on = 'y';
         else { on = 'y'; blink = true; }
         ['g', 'y', 'r'].forEach((c, k) => {
-          setM(lampM, i * 3 + k, lx, q.h + 0.18 + k * 0.14, lz, 1, 1, 1);
+          setM(lampM, i * 3 + k, lx, h + 0.18 + k * 0.14, lz, 1, 1, 1);
           lampM.setColorAt(i * 3 + k, LAMP[c][on === c ? 1 : 0]);
         });
-        scrM.setColorAt(i, scr);
+        TL.set(i, { here: true, run, busy: x.st === 'online', screen: scr });
         if (blink) blinkIdx.push({ i: i * 3 + ['g', 'y', 'r'].indexOf(on), c: on });
       });
-      for (const m of [bodyM, bandM, scrM, portM, lampM, poleM, decalM]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      TL.commit();
+      for (const m of [lampM, poleM, decalM]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     }
 
     /* ---------- 天車（OHT）軌道與天車 ---------- */
@@ -115,10 +104,6 @@
       b.userData.pick = { kind: 'oht' };
       g.add(b);
     }
-    const spurs = L.oht.filter((r) => !r.main), main = L.oht.find((r) => r.main);
-    const NV = spurs.length + 3;
-    const vehM = mkInst(unit, NV, own(K.std('#d7dce0', { metalness: 0.4, roughness: 0.4 })), { kind: 'oht' });
-    const foupM = mkInst(unit, NV, own(K.std('#f07b2e', { metalness: 0.1, roughness: 0.5 })), { kind: 'oht' });
     const veh = [];
     spurs.forEach((r, k) => veh.push({ r, k, ph: hash(k * 3.1) * 6, sp: 0.25 + hash(k * 1.7) * 0.15, spur: true }));
     for (let k = 0; k < 3; k++) veh.push({ r: main, k: k + spurs.length, ph: k * 2.1, sp: 0.08 + k * 0.015, spur: false });
@@ -241,7 +226,7 @@
     const randPt = () => {
       if (Math.random() < 0.3) return [17.5 + Math.random() * 52, AISLE];
       const b = bayX[Math.floor(Math.random() * bayX.length)];
-      return [b.x + (Math.random() - 0.5) * 2.4, b.y0 + Math.random() * (b.y1 - b.y0)];
+      return [b.x + (Math.random() - 0.5) * 1.5, b.y0 + Math.random() * (b.y1 - b.y0)];
     };
     const walkers = [];
     function route(a, b) {
@@ -254,7 +239,8 @@
       for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push(d); len += d; }
       return { pts, segs, len, s: 0 };
     }
-    const newWalker = (from) => { const a = from || randPt(); const w = route(a, randPt()); w.v = 0.7 + Math.random() * 0.4; w.ry = null; w.ph = Math.random() * 6; w.side = 0.22 + Math.random() * 0.4; w.lk = PP.look({ style: 'suit' }); return w; };
+    const newWalker = (from) => { const a = from || randPt(); const w = route(a, randPt()); w.v = 0.7 + Math.random() * 0.4; w.ry = null; w.ph = Math.random() * 6; w.side = 0.22 + Math.random() * 0.3;   /* 兩邊的裝載埠各凸出 0.46 m，不能走太靠邊 */
+      w.lk = PP.look({ style: 'suit' }); return w; };
     const tmp = [0, 0, 0];
     function posOn(w, out) {
       let d = w.s;
@@ -309,11 +295,10 @@
           const u = 0.5 - 0.5 * Math.cos(ohtT * v.sp * 2 * Math.PI * 0.35 + v.ph);
           const x = r.x0 + (r.x1 - r.x0) * u, y = r.y0 + (r.y1 - r.y0) * u;
           const along = r.x1 !== r.x0;
-          setM(vehM, i, cw(x), OHT_Y - 0.28, cz(y), along ? 0.7 : 0.5, 0.36, along ? 0.5 : 0.7);
           const loaded = Math.sin(ohtT * v.sp * 2 * Math.PI * 0.35 + v.ph) > 0;
-          if (loaded) setM(foupM, i, cw(x), OHT_Y - 0.66, cz(y), 0.38, 0.34, 0.42); else hide(foupM, i);
+          TL.car(i, cw(x), OHT_Y - 0.05, cz(y), along ? Math.PI / 2 : 0, loaded);
         });
-        vehM.instanceMatrix.needsUpdate = true; foupM.instanceMatrix.needsUpdate = true;
+        TL.tick(dt * Math.min(speed, 2.5));
         /* 操作員 */
         while (walkers.length < wantWalk) { const w = newWalker(); w.s = Math.random() * w.len * 0.8; walkers.push(w); }
         if (walkers.length > wantWalk) walkers.length = wantWalk;
@@ -346,7 +331,7 @@
           if (i === undefined || !F.tools[i]) return null;
           const inf = Fab.info(i), x = F.tools[i];
           if (x.st === 'coming') return [`預留機台位置：${inf.name}`, x.at ? `預計 ${U.stamp(x.at)} 進廠` : '還沒排定進廠時間', `${inf.area} · 要 ${inf.def.ports} 個交換器埠`];
-          return [inf.name, `${inf.area} · ${inf.slot.bay} · ${inf.status}`, `機台電腦：${inf.def.os}`, `${inf.def.ports} 個埠 · FDC ${inf.def.fdc} Mbps · 進廠掃毒：${x.caught ? '抓到惡意程式並清除' : x.scan === 'ok' ? '通過' : x.scan === 'skip' ? '⚠ 略過' : '還沒掃'}`];
+          return [inf.name, inf.def.what, `${inf.area} · ${inf.slot.bay} · ${inf.status}`, `機台電腦：${inf.def.os}`, `${inf.def.ports} 個埠 · FDC ${inf.def.fdc} Mbps · 進廠掃毒：${x.caught ? '抓到惡意程式並清除' : x.scan === 'ok' ? '通過' : x.scan === 'skip' ? '⚠ 略過' : '還沒掃'}`];
         }
         if (p.kind === 'oht') return ['天車（OHT）', '沿著天花板的軌道搬運晶圓盒（FOUP，一盒 25 片）', '由 MES 的搬運系統（MCS）派車：MES 一停、產線一停，天車也停下來'];
         if (p.kind === 'gate') return ['安檢門（金屬探測）+ 保全', F.phone === 'ban' ? '✓ 私人手機、隨身碟、有相機的裝置一律不能帶進去' : '⚠ 目前允許帶私人手機進無塵室', '製程配方與機台畫面是公司最高機密'];
@@ -359,6 +344,7 @@
       dispose() {
         for (const x of tags) x.remove();
         people.dispose();
+        TL.dispose();
         for (const m of mats) m.dispose();
         for (const x of geos) x.dispose();
       },
